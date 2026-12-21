@@ -60,10 +60,8 @@ def check(files: list[FileDiff], contents: dict[str, str] | None = None) -> list
             findings.extend(_lifecycle(file, added, (contents or {}).get(file.path)))
         elif "build-hook" in rules:
             names = _imported("\n".join(text for _, text in view(file, contents)))
-            for number, text in added:
-                text = _NAME.sub(lambda name: names.get(name[0], name[0]), text)
-                if not is_comment(text) and (found := _build_hook(file.path, number, text)):
-                    findings.append(found)
+            findings.extend(found for number, text in added
+                            if not is_comment(text) and (found := _build_hook(file.path, number, text, names)))
         else:
             # Only `#` opens a comment here: a line `--proto '=https' \` is part of a command, and `*)` a case's branch.
             for text, starts in _commands([line for line in added if not line[1].lstrip().startswith("#")]):
@@ -155,8 +153,9 @@ def _imported(text: str) -> dict[str, str]:
     return names
 
 
-def _build_hook(path: str, number: int, text: str) -> Finding | None:
+def _build_hook(path: str, number: int, text: str, names: dict[str, str]) -> Finding | None:
     rust = basename(path) == "build.rs"
+    text = _NAME.sub(lambda name: names.get(name[0], name[0]), text)
     network = (_RUST_NETWORK if rust else _SETUP_NETWORK).search(text)
     command = None if network else (_RUST_COMMAND if rust else _SETUP_COMMAND).search(text)
     if not (network or command):
