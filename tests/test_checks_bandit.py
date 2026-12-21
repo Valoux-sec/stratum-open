@@ -2,6 +2,7 @@ import pytest
 
 from stratum_open.checks import bandit, run_checks
 from stratum_open.diff import parse_diff
+from stratum_open.findings import dedupe
 from stratum_open.policy import Policy, parse_policy
 
 
@@ -169,3 +170,13 @@ def test_checks_bandit_false_turns_bandit_off(monkeypatch):
     files, contents = parse_diff(diff("app.py", ["x = 1"])), {"app.py": "x = 1\n"}
     assert [f.rule for f in run_checks(files, Policy(), contents=contents)] == ["bandit/B602"]  # on by default
     assert run_checks(files, parse_policy("checks:\n  bandit: false\n"), contents=contents) == []
+
+
+def test_stratums_own_shell_finding_stays_where_bandit_finds_the_line_too(monkeypatch):
+    # An ignore or a mute names `code/shell`: Bandit's copy in its place would bring the finding back.
+    monkeypatch.setattr(bandit, "available", lambda: True)
+    monkeypatch.setattr(bandit, "run_bandit", lambda sources: [issue(1)])
+    source = "subprocess.run('convert ' + name, shell=True)"
+    found = run_checks(parse_diff(diff("app.py", [source])), Policy(), contents={"app.py": source + "\n"})
+    assert sorted(f.rule for f in found) == ["bandit/B602", "code/shell"]
+    assert [f.rule for f in dedupe(found)] == ["code/shell"]
