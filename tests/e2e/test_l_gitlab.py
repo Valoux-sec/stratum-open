@@ -156,6 +156,15 @@ def test_triage_labels_and_status_off(gl, fake_model):
     assert gl.requests_to("GET", r"/merge_requests/7/closes_issues$")
 
 
+def test_the_summary_names_the_other_open_mrs_that_close_its_issues(gl, fake_model):
+    for iid, closes, state in ((4, [3], "merged"), (7, [3, 5], "opened"), (9, [3], "opened")):
+        gl.add_mr(iid, diff=DIFF, state=state)
+        gl.closes[iid] = closes
+    assert ci.main(env_for(gl, fake_model)) == 0
+    # `!9`: on GitLab, `#9` would link to an issue.
+    assert "\n**Same issue:** !9, open when this was reviewed, closes #3 too.\n" in gl.summary_notes(7)[0]["body"]
+
+
 def test_the_policy_comes_from_the_default_branch(gl, fake_model):
     gl.add_mr(7, diff=DIFF)
     gl.set_policy("review:\n  check_name: Stratum review\n")

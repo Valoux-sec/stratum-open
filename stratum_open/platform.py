@@ -91,7 +91,7 @@ class Platform(Protocol):
 
     def linked_issues(self, number: int) -> list[int]: ...
 
-    def same_issue_pulls(self, number: int) -> dict[int, list[int]]: ...  # issue -> the other open PRs that close it
+    def same_issue_pulls(self, number: int) -> dict[int, list[str]]: ...  # issue -> the other open PRs that close it: "#165", or "!165" on GitLab
 
     def commit_emails(self, login: str) -> set[str]: ...
 

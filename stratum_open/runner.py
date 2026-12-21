@@ -329,7 +329,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
     except GitHubError as exc:
         facts.linked_issues = None
         problems.append(f"Couldn't read the linked issues ({exc.status}), so triage doesn't count them either way.")
-    same_issue: dict[int, list[int]] = {}
+    same_issue: dict[int, list[str]] = {}
     if facts.linked_issues:  # other open PRs for the same issue: worth knowing before reviewing this one
         try:
             same_issue = gh.same_issue_pulls(number)

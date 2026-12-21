@@ -150,9 +150,11 @@ def test_a_review_names_the_other_open_prs_that_close_its_issues(fake_github, ma
     fake_model.queue(Response.ok(json_reply([])))
     review_pull(make_context(policy_text=ON), 7)
     [body] = [c["body"] for c in fake_github.issue_comments[7] if publish.SUMMARY_MARKER in c["body"]]
-    assert [line for line in body.split("\n") if line.startswith("**Same issue:**")] == ["**Same issue:** #4 and #5, also open, close #12 too."]
+    assert [line for line in body.split("\n") if line.startswith("**Same issue:**")] == [
+        "**Same issue:** #4 and #5, open when this was reviewed, close #12 too."]
     asked = [r for r in fake_github.requests_to("POST", r"^/graphql$") if "closedByPullRequestsReferences" in r["body"]["query"]]
     assert len(asked) == 1  # one query for all of the PR's issues
+    assert "{nodes{number state repository{nameWithOwner}}}" in asked[0]["body"]["query"]
     assert_contract(fake_github, number=7, head=HEAD, logs=logs)
 
 

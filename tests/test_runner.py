@@ -733,10 +733,11 @@ def test_a_failed_linked_issue_lookup_still_labels_where_no_linked_issue_is_requ
 def test_the_summary_names_the_other_open_prs_that_close_the_same_issue():
     """B5 in #50: worth knowing before reviewing this one."""
     gh = FakeGitHub(diff=README_DIFF, linked=[3, 4, 5])
-    gh.same_issue = {5: [165], 3: [165, 253, 270]}
+    gh.same_issue = {5: ["#165"], 3: ["#165", "#253", "#270"]}
     review_pull(context(gh, None, parse_policy(None)), 7)
     body = gh.issue_comments_[7][0]["body"]
-    assert "\n**Same issue:** #165, #253 and #270, also open, close #3 too. #165, also open, closes #5 too.\n\n" in body
+    assert ("\n**Same issue:** #165, #253 and #270, open when this was reviewed, close #3 too. "
+            "#165, open when this was reviewed, closes #5 too.\n\n") in body
     assert body.index("**Triage:**") < body.index("**Same issue:**") < body.index("**Findings:**")
 
 

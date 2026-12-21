@@ -662,7 +662,7 @@ def _handler(fake: FakeGitHubServer) -> type[BaseHTTPRequestHandler]:
                             "errors": [{"type": "NOT_FOUND", "message": f"Could not resolve to a PullRequest with the number of {number}."}]}
                 here = {"nameWithOwner": fake.repo}
                 nodes = [{"number": issue, "repository": here, "closedByPullRequestsReferences": {"nodes": [
-                    {"number": p["number"], "repository": here} for p in fake.pulls.values()
+                    {"number": p["number"], "state": "OPEN", "repository": here} for p in fake.pulls.values()
                     if p["state"] == "open" and issue in fake.closing_issues.get(p["number"], [])]}}
                     for issue in fake.closing_issues.get(number, [])]
                 return {"data": {"repository": {"pullRequest": {"closingIssuesReferences": {"nodes": nodes}}}}}

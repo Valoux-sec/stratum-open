@@ -282,7 +282,7 @@ def _handler(fake: FakeGitLabServer) -> type[BaseHTTPRequestHandler]:
                 return self._merge_request(method, self._mr(rest[1]), rest[2:], q, body, s)
             if rest[:1] == ["issues"] and len(rest) == 3 and rest[2] == "closed_by" and method == "GET":  # the MRs that close an issue
                 issue = int(rest[1])
-                return self._page([{"iid": iid, "state": mr["state"]} for iid, mr in sorted(fake.mrs.items()) if issue in fake.closes.get(iid, [])], q, s)
+                return self._page([mr for iid, mr in sorted(fake.mrs.items()) if issue in fake.closes.get(iid, [])], q, s)
             if rest[:2] == ["repository", "files"] and len(rest) == 3 and method == "GET":
                 text = fake.files.get((rest[2], q.get("ref", "")))
                 if text is None:
@@ -358,7 +358,7 @@ def _handler(fake: FakeGitLabServer) -> type[BaseHTTPRequestHandler]:
             if rest == ["changes"] and method == "GET":
                 return 200, {**mr, "changes": fake.diffs[iid], "overflow": False}, {}
             if rest == ["closes_issues"] and method == "GET":
-                return self._page([{"iid": n, "id": 100 + n} for n in fake.closes.get(iid, [])], q, s)
+                return self._page([{"iid": n, "id": 100 + n, "project_id": fake.project_id} for n in fake.closes.get(iid, [])], q, s)
             if rest == ["commits"] and method == "GET":
                 return self._page(fake.mr_commits.get(iid, []), q, s)
             if rest == ["notes"]:
