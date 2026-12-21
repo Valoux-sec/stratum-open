@@ -397,6 +397,13 @@ def _ask(model: Model, system: str, user: str, policy: Policy, log: Callable[[st
     if label:
         call["pass"] = label
     calls.append(call)
+    return read_reply(reply, call, system, user, policy, log)
+
+
+def read_reply(reply: Reply, call: dict[str, Any], system: str, user: str, policy: Policy,
+               log: Callable[[str, str], None] | None) -> tuple[dict[str, Any] | None, bool]:
+    """What `_ask` returns, from the reply to a review call. What went wrong
+    is noted in `call`, its entry in `calls`."""
     if log and policy.review.log_prompts:
         log(system + "\n\n" + user, reply.text)
     data = parse_json(reply.text) if reply.ok else None

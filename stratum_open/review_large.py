@@ -29,11 +29,11 @@ from stratum_open import areas as path_areas
 from stratum_open import diff as diffs
 from stratum_open.diff import FileDiff
 from stratum_open.findings import Finding, severity_rank, slug
-from stratum_open.model import Reply, parse_json, salvage
+from stratum_open.model import Reply, parse_json
 from stratum_open.policy import Policy
 from stratum_open.review import (
     GUIDANCE_CHARS, MAX_DESCRIPTION_CHARS, OUTPUT_RESERVE_TOKENS, _NARRATION, _one_per_claim, _text, _to_finding, call_model, demention,
-    one_line, prompt_parts, shown,
+    one_line, prompt_parts, read_reply, shown,
 )
 
 REVIEW_MODES = {
@@ -244,18 +244,11 @@ def review_files(
     for task, reply, call in _run(model, tasks, policy.review.parallel_calls):
         call.update({"pass": "lens" if task.lens else "file", "path": task.file.path, "lens": task.lens or ""})
         result.calls.append(call)
-        if log and policy.review.log_prompts:
-            log(task.system + "\n\n" + task.user, reply.text)
-        data = parse_json(reply.text) if reply.ok else None
-        if not isinstance(data, dict) and reply.ok:
-            data = salvage(reply.text)
-            if data is not None:
-                result.salvaged_calls += 1
-                call["salvaged"] = True
-        if not isinstance(data, dict):
+        data, whole = read_reply(reply, call, task.system, task.user, policy, log)
+        if data is None:
             result.failed_calls += 1
-            call["error"] = call["error"] or "the reply wasn't the JSON asked for"
             continue
+        result.salvaged_calls += not whole
         answers.setdefault(task.file.path, []).append(data)
 
     for file, review in targets:
