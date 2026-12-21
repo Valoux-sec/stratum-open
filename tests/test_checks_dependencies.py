@@ -1,3 +1,4 @@
+import sys
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -7,9 +8,13 @@ import requests
 
 from stratum_open.checks import dependencies, run_checks
 from stratum_open.checks.dependencies import Advisories, PackageInfo, PackageLookup, find_new, find_pinned, lookalike, normalise
-from stratum_open.checks.popular import ESTABLISHED
+from stratum_open.checks.popular import ESTABLISHED, MISTAKEN
 from stratum_open.diff import parse_diff
 from stratum_open.policy import Dependencies, Policy, parse_policy
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+
+import popular_packages  # noqa: E402
 
 NOW = datetime(2026, 11, 2, tzinfo=timezone.utc)
 
@@ -476,6 +481,10 @@ def test_each_new_dependency_is_a_low_supply_chain_finding():
     ("commondir", "npm", None),
     ("humansize", "crates", None),
     ("manyhow", "crates", None),
+    # In PyPI's top 10,000 because people install them for the package they look like (popular.MISTAKEN).
+    ("attr", "pypi", "attrs"),
+    ("beautifulsoup", "pypi", "beautifulsoup4"),
+    ("websocket", "pypi", "websockets"),
 ])
 def test_lookalike_names(name, ecosystem, similar):
     assert lookalike(name, ecosystem) == similar
@@ -487,9 +496,17 @@ def test_the_established_lists_are_the_generated_files():
         assert text.startswith(f"# The {least:,} most-downloaded packages on {registry}, from ")
         names = [line for line in text.splitlines() if not line.startswith("#")]
         assert names == sorted(set(names)) and len(names) >= least * 0.99  # sorted and unique; a few may share a normalised name
-        assert ESTABLISHED[registry] == frozenset(names)
+        assert ESTABLISHED[registry] == frozenset(names) - MISTAKEN.get(registry, frozenset())
     # A typosquat that copies one of them is still caught: nothing is compared against them.
     assert lookalike("reqeusts", "pypi") == "requests" and lookalike("crossenv", "npm") == "cross-env"
+
+
+def test_every_exempt_lookalike_is_listed_for_review():
+    # A new one shows in a short diff, not among 28,000 lines.
+    text = (Path(dependencies.__file__).parent / "popular" / "lookalikes.txt").read_text(encoding="utf-8")
+    listed = [line for line in text.splitlines() if not line.startswith("#")]
+    assert listed == popular_packages.lookalikes()
+    assert listed and all(lookalike(name, registry) is None for registry, name, _ in map(str.split, listed))
 
 
 def test_a_lookalike_is_high_and_needs_a_maintainer():

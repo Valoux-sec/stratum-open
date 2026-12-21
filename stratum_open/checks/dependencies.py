@@ -817,13 +817,13 @@ def _toml_version(text: str) -> str | None:
 _POPULAR = {
     ecosystem: {normalise(name, ecosystem): name for name in names} for ecosystem, names in BY_ECOSYSTEM.items()
 }
-_KNOWN = {ecosystem: frozenset(normalise(name, ecosystem) for name in (*KNOWN.get(ecosystem, ()), *ESTABLISHED.get(ecosystem, ())))
-          for ecosystem in KNOWN.keys() | ESTABLISHED.keys()}
+_KNOWN = {ecosystem: frozenset(normalise(name, ecosystem) for name in names) for ecosystem, names in KNOWN.items()}
+_ESTABLISHED = {ecosystem: frozenset(normalise(name, ecosystem) for name in names) for ecosystem, names in ESTABLISHED.items()}
 _SEPARATORS = re.compile(r"[-_.]")
 _PARTS = re.compile(r"[-_./]")
 
 
-def lookalike(name: str, ecosystem: str) -> str | None:
+def lookalike(name: str, ecosystem: str, established: bool = True) -> str | None:
     """The popular package `name` is probably a typo of, if any.
 
     Names are compared a part at a time (split on `-_./`), so plugin families
@@ -834,12 +834,13 @@ def lookalike(name: str, ecosystem: str) -> str | None:
     for a swap. Names that differ only in `-_.` always count. Names in
     `popular.KNOWN` and `popular.ESTABLISHED` (each registry's most-downloaded
     packages) are real packages: they're never flagged, but nothing is
-    compared against them."""
+    compared against them. `established=False` leaves ESTABLISHED out, to see
+    which of its names would be flagged."""
     popular = _POPULAR.get(ecosystem)
     if not popular:
         return None
     key = normalise(name, ecosystem)
-    if key in popular or key in _KNOWN.get(ecosystem, ()):
+    if key in popular or key in _KNOWN.get(ecosystem, ()) or (established and key in _ESTABLISHED.get(ecosystem, ())):
         return None
     squashed = _SEPARATORS.sub("", key)
     for candidate, shown in popular.items():

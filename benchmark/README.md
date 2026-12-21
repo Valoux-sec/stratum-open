@@ -212,11 +212,13 @@ those in #237 until they were added to `KNOWN` one at a time:
 | npm | 14 of the 9,802 | 0.1% to 0.2% | `gaxios`, `commondir`, `colord`, `querystring`, `dargs` |
 | crates.io | 16 of the 7,840 | 0.1% to 0.3% | `pastey`, `humansize`, `manyhow`, `halfbrown`, `base62` |
 
-So [scripts/popular_packages.py](../scripts/popular_packages.py) writes those packages to `popular/`, and the check never
-flags them (`popular.ESTABLISHED`). That fixes these without changing what's caught. #50 first proposed generating the
-names to compare *against* as well. Measured on the next ranks down (10,001 to 15,000; 8,001 to 10,000 on crates.io),
-which no list exempts, longer lists of targets flag more real packages, and lists by downloads leave out names that
-typosquats go for (`electron` and `cross-env` aren't in npm's top 1,000 by downloads):
+So [scripts/popular_packages.py](../scripts/popular_packages.py) writes those packages to `popular/`, and the check
+never flags them (`popular.ESTABLISHED`), except three of PyPI's 46: `attr`, `beautifulsoup` and `websocket` are that
+popular because people install them by mistake for the package they look like, so they stay flagged
+(`popular.MISTAKEN`). That fixes the other 73 without changing what's caught. #50 first proposed generating the names to
+compare *against* as well. Measured on the next ranks down (10,001 to 15,000; 8,001 to 10,000 on crates.io), which no
+list exempts, longer lists of targets flag more real packages, and lists by downloads leave out names that typosquats go
+for (`electron` and `cross-env` aren't in npm's top 1,000 by downloads):
 
 | Names compared against | PyPI | npm | crates.io | Of the 6 planted typosquats, caught |
 | --- | --- | --- | --- | --- |
@@ -230,7 +232,11 @@ The targets stay hand-kept. The one planted typosquat still missed is `dep-jelly
 so only the longest lists catch it, at three times the false alarms.
 
 An exempt list trusts download counts: a typosquat whose downloads were pushed into the top 10,000 would go unflagged
-as a look-alike. A new one is still flagged as a brand-new package (`deps/young`).
+as a look-alike, and by then it can be too old to be flagged as a brand-new package (`deps/young`, 30 days by default).
+So the names that matter are listed for a person to check. Of the 28,000, only those that look like a name compared
+against change what's flagged. The script writes them to
+[popular/lookalikes.txt](../stratum_open/checks/popular/lookalikes.txt) as well (73 of them) and prints the new ones, and
+a test fails when that file and the lists differ.
 
 ```sh
 python scripts/popular_packages.py     # before a release: rewrites stratum_open/checks/popular/

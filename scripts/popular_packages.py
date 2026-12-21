@@ -18,6 +18,12 @@ Run it before a release. It reads:
 
 Each file keeps the top TOP[registry] names, sorted alphabetically, so a run's
 diff shows only the names that came and went. Nothing downloaded is run.
+
+The names change the check only where they look like one compared against. Those
+go in popular/lookalikes.txt as well, and the new ones are printed: check that
+each is its own package before you commit it. One that people install by mistake
+for the name it looks like goes in popular.MISTAKEN. After a change to popular.py
+alone, write_lookalikes() brings that file back in step without a download.
 """
 
 from __future__ import annotations
@@ -33,7 +39,13 @@ from pathlib import Path
 
 import requests
 
-OUT = Path(__file__).resolve().parent.parent / "stratum_open" / "checks" / "popular"
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from stratum_open.checks.dependencies import lookalike  # noqa: E402
+from stratum_open.checks.popular import _established  # noqa: E402
+
+OUT = ROOT / "stratum_open" / "checks" / "popular"
 # How many of each registry's names are kept, as measured in #50's A3: a list this long
 # exempts the packages the look-alike check flagged in #237 and many more like them.
 TOP = {"pypi": 10_000, "npm": 10_000, "crates": 8_000}
@@ -52,12 +64,32 @@ def main() -> int:
     for registry, (names, source) in lists.items():
         if len(names) < TOP[registry]:
             sys.exit(f"{registry}: only {len(names)} names from {source}, fewer than the {TOP[registry]} kept; nothing written.")
+    for registry, (names, source) in lists.items():
         kept = sorted(set(names[: TOP[registry]]))
         header = [f"# The {TOP[registry]:,} most-downloaded packages on {registry}, from {source}, on {today}.",
                   "# Written by scripts/popular_packages.py; the look-alike check never flags these."]
         (OUT / f"{registry}.txt").write_text("\n".join(header + kept) + "\n", encoding="utf-8", newline="\n")
         print(f"{registry}: {len(kept)} names")
+    write_lookalikes()
     return 0
+
+
+def write_lookalikes() -> None:
+    path = OUT / "lookalikes.txt"
+    before = path.read_text(encoding="utf-8").splitlines()
+    header = ["# The names in the lists beside this one that look like a name the look-alike check compares against,",
+              "# as `registry name similar`. They'd be flagged if they weren't in the lists, so check that a new one is",
+              "# its own package; one people install by mistake goes in popular.MISTAKEN. Written by scripts/popular_packages.py."]
+    lines = lookalikes()
+    path.write_text("\n".join(header + lines) + "\n", encoding="utf-8", newline="\n")
+    for line in lines:
+        if line not in before:
+            print(f"new look-alike, check it's its own package: {line}")
+
+
+def lookalikes() -> list[str]:
+    return [f"{registry} {name} {similar}" for registry in TOP for name in sorted(_established(registry))
+            if (similar := lookalike(name, registry, established=False))]
 
 
 def pypi(session: requests.Session) -> tuple[list[str], str]:

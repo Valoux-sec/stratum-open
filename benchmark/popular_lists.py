@@ -7,7 +7,7 @@ packages is real, so a flag on one is a false alarm. This counts them:
 
 - **Popular packages flagged:** of the top 10,000 (8,000 crates), how many
   the check flags with only the hand-kept KNOWN exempt, as it was before
-  ESTABLISHED. With ESTABLISHED it's none, by construction.
+  ESTABLISHED. With ESTABLISHED it's only those in popular.MISTAKEN.
 - **Long tail:** ranks 10,001 to 15,000 (8,001 to 10,000 crates), which no
   list exempts, for each choice of names to compare against. Longer lists
   of targets catch more typosquats and flag more of these.
@@ -34,7 +34,7 @@ import popular_packages  # noqa: E402
 from results_page import wilson  # noqa: E402
 
 from stratum_open.checks import dependencies, run_checks  # noqa: E402
-from stratum_open.checks.popular import BY_ECOSYSTEM, KNOWN  # noqa: E402
+from stratum_open.checks.popular import BY_ECOSYSTEM  # noqa: E402
 from stratum_open.diff import parse_diff  # noqa: E402
 from stratum_open.policy import Policy  # noqa: E402
 
@@ -78,8 +78,7 @@ def main() -> int:
 
 def _use(targets: dict[str, list[str]], exempt: dict[str, list[str]]) -> None:
     dependencies._POPULAR = {registry: {dependencies.normalise(n, registry): n for n in names} for registry, names in targets.items()}
-    dependencies._KNOWN = {registry: frozenset(dependencies.normalise(n, registry) for n in (*KNOWN.get(registry, ()), *exempt[registry]))
-                           for registry in targets}
+    dependencies._ESTABLISHED = {registry: frozenset(dependencies.normalise(n, registry) for n in names) for registry, names in exempt.items()}
 
 
 def _planted() -> tuple[int, int]:
