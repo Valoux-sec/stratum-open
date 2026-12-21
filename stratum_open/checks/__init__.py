@@ -26,8 +26,9 @@ __all__ = ["PackageInfo", "PackageLookup", "Worktree", "gained", "looks_binary",
 # The checks here whose rules depend on a file's path. Of the others, hidden
 # Unicode looks at every path, and protected paths and coding-agent files at
 # both sides of a rename. Module boundaries (repo/boundaries.py) also depend on
-# the path and don't read moved files yet: #65.
-_SCOPES = (patterns.scope, workflows.scope, dependencies.scope, bandit.scope, ruff.scope)
+# the path and don't read moved files yet: #65. Checks that are off by default
+# are here too, since `moved_in` doesn't know the policy.
+_SCOPES = (patterns.scope, workflows.scope, dependencies.scope, bandit.scope, ruff.scope, install_time.scope)
 _MAX_LISTED = 10
 
 

@@ -1,22 +1,23 @@
 """Code that runs when the project is installed or built, on the lines a PR
 adds: an npm lifecycle script (`preinstall`, `install`, `postinstall`), a
 `setup.py` or `build.rs` that runs a command or opens a connection, and a
-download piped straight into a shell in a script, a Dockerfile or a workflow.
-Nobody has to call this code for it to run, which is why malware in a
-package usually starts in one of these places.
+download piped straight into a shell in a script, a Dockerfile, a workflow or
+an action. Nobody has to call this code for it to run, which is why malware in
+a package usually starts in one of these places.
 
 Off unless `checks.install_time` is on. Each rule reads one added line at a
-time and matches only shapes it's sure of. A finding says the code runs, not
-that it's harmful: most of it is a build doing its job. Test files are
-skipped.
+time (a command broken with `\\` counts as one) and matches only shapes it's
+sure of. A finding says the code runs, not that it's harmful: most of it is a
+build doing its job. Test files are skipped.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from bisect import bisect
 
-from stratum_open.checks.common import basename, checked_lines, extension, is_comment, is_test_path
+from stratum_open.checks.common import basename, checked_lines, extension, is_comment, is_test_path, moved_in, view
 from stratum_open.diff import FileDiff
 from stratum_open.findings import Finding
 
@@ -42,7 +43,8 @@ def scope(path: str) -> frozenset[str]:
 def _pipes_run_here(path: str) -> bool:
     """Scripts, Dockerfiles and CI files, where a line is a command that runs."""
     name, ext = basename(path), extension(path)
-    return (ext in SHELL_SCRIPTS or ext == ".ps1" or name in ("Dockerfile", "Containerfile", ".gitlab-ci.yml")
+    return (ext in SHELL_SCRIPTS or ext == ".ps1"
+            or name in ("Dockerfile", "Containerfile", ".gitlab-ci.yml", "action.yml", "action.yaml")
             or name.startswith("Dockerfile.") or ext == ".dockerfile"
             or (path.startswith(".github/workflows/") and ext in (".yml", ".yaml")))
 
@@ -53,14 +55,19 @@ def check(files: list[FileDiff], contents: dict[str, str] | None = None) -> list
         rules = scope(file.path)
         if not rules:
             continue
-        added = [(n, text) for n, text in checked_lines(file, contents, scope)
-                 if text.strip() and len(text) <= MAX_LINE and not is_comment(text)]
+        added = [(n, text) for n, text in checked_lines(file, contents, scope) if text.strip() and len(text) <= MAX_LINE]
         if "npm-lifecycle" in rules:
-            findings.extend(_lifecycle(file.path, added, (contents or {}).get(file.path)))
+            findings.extend(_lifecycle(file, added, (contents or {}).get(file.path)))
         elif "build-hook" in rules:
-            findings.extend(found for number, text in added if (found := _build_hook(file.path, number, text)))
+            names = _imported("\n".join(text for _, text in view(file, contents)))
+            for number, text in added:
+                text = _NAME.sub(lambda name: names.get(name[0], name[0]), text)
+                if not is_comment(text) and (found := _build_hook(file.path, number, text)):
+                    findings.append(found)
         else:
-            findings.extend(found for number, text in added if (found := _pipe_to_shell(file.path, number, text)))
+            # Only `#` opens a comment here: a line `--proto '=https' \` is part of a command, and `*)` a case's branch.
+            for text, starts in _commands([line for line in added if not line[1].lstrip().startswith("#")]):
+                findings.extend(_pipe_to_shell(file.path, text, starts))
     return findings
 
 
@@ -78,22 +85,23 @@ def _finding(path: str, number: int, rule: str, title: str, detail: str, suggest
 # npm, Yarn and pnpm run these three for anyone who installs the package. `prepare`
 # runs only for a git dependency or the project's own `npm install`, and is left out:
 # it's where most projects build and set up their hooks.
-_LIFECYCLE = re.compile(r'^\s*"(?P<key>preinstall|install|postinstall)"\s*:\s*"(?P<command>(?:[^"\\]|\\.)*)"')
+_LIFECYCLE = re.compile(r'(?:^|[{,])\s*"(?P<key>preinstall|install|postinstall)"\s*:\s*"(?P<command>(?:[^"\\]|\\.)*)"')
 
 
-def _lifecycle(path: str, added: list[tuple[int, str]], text: str | None) -> list[Finding]:
+def _lifecycle(file: FileDiff, added: list[tuple[int, str]], text: str | None) -> list[Finding]:
     scripts = _scripts(text)
+    # A script the PR keeps isn't new, though its line can be: it gets a comma when another is added
+    # below it. In a file moved here from where it didn't count, every script is new.
+    removed = [] if moved_in(file, scope) else file.removed()
+    kept = {(match["key"], match["command"]) for line in removed for match in _LIFECYCLE.finditer(line)}
     findings = []
-    for number, line in added:
-        match = _LIFECYCLE.match(line)
-        if not match:
-            continue
+    for number, match in [(number, match) for number, line in added for match in _LIFECYCLE.finditer(line)]:
         key, command = match["key"], match["command"]
         # With the file at hand, a key outside "scripts" (a config block of the same name) isn't one.
-        if scripts is not None and key not in scripts:
+        if (key, command) in kept or (scripts is not None and key not in scripts):
             continue
         findings.append(_finding(
-            path, number, "install/npm-lifecycle", f"Adds a `{key}` script, which runs on install",
+            file.path, number, "install/npm-lifecycle", f"Adds a `{key}` script, which runs on install",
             f"npm, Yarn and pnpm run the `{key}` script, `{_short(command)}`, whenever this package is installed: on "
             "contributors' machines and in CI here and, if the package is published, on every machine that installs it, "
             "as a dependency too, with that user's permissions. Nothing has to call it. This is where a compromised "
@@ -111,7 +119,7 @@ def _scripts(text: str | None) -> dict | None:
         return None
     try:
         data = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: nesting deep enough to overflow the parser
         return None
     scripts = data.get("scripts") if isinstance(data, dict) else None
     return scripts if isinstance(scripts, dict) else {}
@@ -123,6 +131,10 @@ _SETUP_COMMAND = re.compile(
     r"\bsubprocess\.(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput)\s*\("
     r"|\bos\.(?:system|popen|exec[lv]p?e?|spawn[lv]p?e?)\s*\("
 )
+# `from subprocess import check_call` and `import subprocess as sp` give the same commands another name.
+_FROM_IMPORT = re.compile(r"^[ \t]*from[ \t]+(subprocess|os)[ \t]+import[ \t]*(\([^)]*|.*)", re.MULTILINE)
+_IMPORT_AS = re.compile(r"^[ \t]*import[ \t].*?\b(subprocess|os)[ \t]+as[ \t]+(\w+)", re.MULTILINE)
+_NAME = re.compile(r"(?<![\w.])(?<!def )[A-Za-z_]\w*")  # not a method, nor `def run(self)`, which most setup.py commands have
 _SETUP_NETWORK = re.compile(
     r"\burlopen\s*\(|\burlretrieve\s*\(|\brequests\.(?:get|post|put|request)\s*\(|\bhttpx\.(?:get|post|stream)\s*\("
     r"|\bhttp\.client\.HTTPS?Connection\s*\(|\bsocket\.(?:socket|create_connection)\s*\("
@@ -131,6 +143,16 @@ _SETUP_NETWORK = re.compile(
 # build scripts pick features, and runs nothing the build doesn't already.
 _RUST_COMMAND = re.compile(r"\bCommand::new\s*\((?![^)]*\b(?:RUSTC|rustc)\b)")
 _RUST_NETWORK = re.compile(r"\b(?:TcpStream::connect|UdpSocket::bind)\s*\(|\b(?:reqwest|ureq|minreq|attohttpc)::|\bcurl::easy\b")
+
+
+def _imported(text: str) -> dict[str, str]:
+    """The names setup.py gives subprocess, os and what it imports from them,
+    with their full ones: {"sp": "subprocess", "call": "subprocess.call"}."""
+    names = {alias: module for module, alias in _IMPORT_AS.findall(text)}
+    for module, imported in _FROM_IMPORT.findall(text):
+        for name, alias in re.findall(r"(\w+)(?:\s+as\s+(\w+))?", imported):
+            names[alias or name] = f"{module}.{name}"
+    return names
 
 
 def _build_hook(path: str, number: int, text: str) -> Finding | None:
@@ -159,32 +181,63 @@ def _build_hook(path: str, number: int, text: str) -> Finding | None:
 
 # ── a download piped into a shell ────────────────────────────────────────
 
+# The download's own arguments, up to the pipe. A lone `&` is one of them (`?a=1&b=2`, `2>&1`); `&&`,
+# `;` and a backgrounding `& ` end the command. The repeats are possessive (`*+`), so a line that almost
+# matches isn't tried in every other way: a run of `sudo -u -u ...` has exponentially many.
+_ARGS = r"[^|;&\n]*+(?:&(?![&\s])[^|;&\n]*+)*+"
+_DIRECTORY = r"(?:/(?:[\w.-]+/)*+)?+"
+# What can stand between the pipe and the shell: sudo or env with their options (`-u deploy` takes
+# a value), assignments, and the shell's directory.
+_RUNNER = (rf"(?:{_DIRECTORY}(?:sudo|env)\s+(?:-\w*[ugCDhpRrTU]\s+\S+\s+|-\S+\s+)*+"
+           rf"|\w+=(?:\"[^\"\n]*\"|'[^'\n]*'|\S)*+\s+)*+{_DIRECTORY}")
 _PIPES = (
-    # curl ... | sh, wget -qO- ... | sudo bash -s --, curl ... | METHOD=script bash
-    re.compile(r"\b(?:curl|wget)\b[^|;&\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:\w+=\S*\s+)*(?:(?:ba|z|da|k)?sh)\b(?!\s+-c\b)"),
-    # ... | python, | python3 -  (the interpreter reads the program from stdin; `-m json.tool` and the like don't)
-    re.compile(r"\b(?:curl|wget)\b[^|;&\n]*\|\s*(?:sudo\s+)?(?:python[0-9.]*|perl|ruby|node)\s*(?:-\s*)?(?:$|[;&|)'\"])"),
-    # bash <(curl ...), source <(curl ...), sh -c "$(curl ...)", eval "$(curl ...)"
-    re.compile(r"(?:\b(?:(?:ba|z)?sh|source)|(?<![\w.])\.)\s+<\(\s*(?:curl|wget)\b"),
-    re.compile(r"\b(?:(?:ba|z)?sh\s+-c|eval)\s+[\"']?\$\(\s*(?:curl|wget)\b"),
-    # PowerShell: irm ... | iex, iex (New-Object Net.WebClient).DownloadString(...)
-    re.compile(r"\b(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|;\n]*\|\s*(?:iex|Invoke-Expression)\b", re.IGNORECASE),
-    re.compile(r"\b(?:iex|Invoke-Expression)\s*\(\s*(?:\(?\s*New-Object\s+(?:System\.)?Net\.WebClient\s*\)?\s*\.DownloadString|irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b",
-               re.IGNORECASE),
+    # curl ... | sh, wget -qO- ... | sudo bash -s --, curl ... | METHOD=script bash, curl ... | /usr/bin/env bash
+    re.compile(rf"\b(?:curl|wget)\b{_ARGS}\|\s*{_RUNNER}(?:ba|z|da|k)?sh\b(?!\s+-c\b)"),
+    # ... | python, | python3 - --yes  (the interpreter reads the program from stdin; `-m json.tool` and the like don't)
+    re.compile(rf"\b(?:curl|wget)\b{_ARGS}\|\s*{_RUNNER}(?:python[0-9.]*|perl|ruby|node)\s*(?:-(?![\w-])|$|[;&|)'\"])"),
+    # bash <(curl ...), bash < <(curl ...), source <(curl ...), sh -c "$(curl ...)", python3 -c "$(curl ...)", eval "$(curl ...)"
+    re.compile(rf"(?:\b(?:(?:ba|z)?sh|source)|(?<![\w.])\.)\s+(?:<\s*)?<\(\s*(?:curl|wget)\b{_ARGS}"),
+    re.compile(rf"\b(?:(?:ba|z)?sh\s+-c|eval|(?:python[0-9.]*|perl|ruby|node)\s+-[ce])\s+[\"']?\$\(\s*(?:curl|wget)\b{_ARGS}"),
+    # PowerShell: irm ... | iex, iex (New-Object Net.WebClient).DownloadString(...), iex "& { $(irm ...) } -UseMSI"
+    re.compile(r"\b(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^|;\n]*+\|\s*(?:iex|Invoke-Expression)\b", re.IGNORECASE),
+    re.compile(r"\b(?:iex|Invoke-Expression)\s*\(\s*+(?:\(?\s*+New-Object\s+(?:System\.)?Net\.WebClient\s*+\)?\s*+\.DownloadString|irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b"
+               + _ARGS, re.IGNORECASE),
+    re.compile(r"\b(?:iex|Invoke-Expression)\s+[\"'][^\"'\n]*\$\(\s*(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b" + _ARGS, re.IGNORECASE),
 )
 _URL = re.compile(r"https?://[^\s'\"|;)]+")
 # A file at a full commit hash can't change under the line that fetches it.
 _AT_A_COMMIT = re.compile(r"^https://(?:raw\.githubusercontent\.com/[^/]+/[^/]+|github\.com/[^/]+/[^/]+/raw)/[0-9a-f]{40}/")
 
 
-def _pipe_to_shell(path: str, number: int, text: str) -> Finding | None:
-    if not any(pattern.search(text) for pattern in _PIPES):
-        return None
-    url = _URL.search(text)
-    if url and _AT_A_COMMIT.match(url.group(0)):
-        return None
-    source = f"`{_short(url.group(0))}`" if url else "the URL"
-    return _finding(
+def _commands(added: list[tuple[int, str]]) -> list[tuple[str, list[tuple[int, int]]]]:
+    """The added lines, with one broken with `\\` over several, as Dockerfiles do,
+    joined into one command (up to MAX_LINE, so the patterns stay fast). Beside each,
+    where every line of it starts in the text, and its number."""
+    commands: list[tuple[str, list[tuple[int, int]]]] = []
+    last = 0
+    for number, line in added:
+        line = line.rstrip()
+        text, starts = commands[-1] if commands else ("", [])
+        if text.endswith("\\") and number == last + 1 and len(text) + len(line) <= MAX_LINE:
+            starts.append((len(text) - 1, number))
+            commands[-1] = (text[:-1] + line, starts)
+        else:
+            commands.append((line, [(0, number)]))
+        last = number
+    return commands
+
+
+def _pipe_to_shell(path: str, text: str, starts: list[tuple[int, int]]) -> list[Finding]:
+    sources: dict[int, str] = {}
+    for pattern in _PIPES:
+        for match in pattern.finditer(text):
+            # This download's own URLs: a Dockerfile's RUN chains others, and one pinned doesn't pin the next.
+            urls = _URL.findall(match[0].partition("|")[0])
+            unpinned = [url for url in urls if not _AT_A_COMMIT.match(url)]
+            if unpinned or not urls:
+                number = starts[bisect(starts, (match.start() + 1,)) - 1][1]
+                sources.setdefault(number, f"`{_short(unpinned[0])}`" if unpinned else "the URL")
+    return [_finding(
         path, number, "install/pipe-to-shell", "Runs a downloaded script without checking it",
         f"This line runs whatever {source} serves at that moment, unchecked: no pinned version, no checksum, no "
         "signature. If that server, its domain or the script's repository is compromised, this runs the attacker's "
@@ -192,7 +245,7 @@ def _pipe_to_shell(path: str, number: int, text: str) -> Finding | None:
         "pipelines, was changed in 2021 to send their environment variables away.",
         "Download the script to a file, check it against a checksum you've pinned (`sha256sum -c`), then run it. "
         "Or install a pinned release from a package manager or an action.",
-    )
+    ) for number, source in sorted(sources.items())]
 
 
 def _short(text: str, limit: int = 80) -> str:

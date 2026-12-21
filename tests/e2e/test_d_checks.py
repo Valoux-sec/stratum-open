@@ -265,7 +265,12 @@ def test_install_time_code_only_when_the_policy_asks_with_odd_files_and_long_lin
            + diffs.renamed("docker/Dockerfile", "Dockerfile") + diffs.submodule("vendor/sh") + diffs.symlink("package.json", "app/package.json"))
     assert not [rule for rule in rules(odd, policy=on) if rule.startswith("install/") or rule == "checks/error"]
     # A long line of pipes and curls that never ends in a shell mustn't make the patterns crawl.
-    slow = diffs.added("install.sh", ["curl " + "x | " * 1200 + "jq ."] * 50)
+    slow = ["curl " + "x | " * 1200 + "jq ."] * 50
+    # Nor one of `sudo -u`, `VAR=1`, folders or `&` that almost leads to one, in one line or broken over many.
+    slow += ["curl x | sudo " + "-u " * 1600 + "x", "curl x | " + "A=1 " * 1200 + "x", "curl x | " + "/a" * 2400 + " x", "curl " * 999, "curl " + "&a" * 2400,
+             "iex (" + " " * 4900 + "x"]
+    slow += ["curl \\"] * 5000
+    slow = diffs.added("install.sh", slow)
     found, seconds = bounded(lambda: rules(slow, policy=on), 10)
     assert "install/pipe-to-shell" not in found and seconds < 5
 
