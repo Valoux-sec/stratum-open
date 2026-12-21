@@ -33,8 +33,8 @@ jobs:
           set -euo pipefail
           root="$HOME/ollama"
           mkdir -p "$root"
-          curl -fsSL -o "$RUNNER_TEMP/ollama.tar.zst" "https://github.com/ollama/ollama/releases/download/v0.40.13/ollama-linux-amd64.tar.zst"
-          echo "c9490e0f520be21271d969e6703f012268b1d39f8b70dd58854e5bfef7a75bb6  $RUNNER_TEMP/ollama.tar.zst" | sha256sum -c -
+          curl -fsSL -o "$RUNNER_TEMP/ollama.tar.zst" "https://github.com/ollama/ollama/releases/download/v0.40.22/ollama-linux-amd64.tar.zst"
+          echo "6145ff43ff5238ad5ff4ddec271f45ab87e6f068dd6be8c288b95417e78c4bc2  $RUNNER_TEMP/ollama.tar.zst" | sha256sum -c -
           tar --zstd -x -C "$root" -f "$RUNNER_TEMP/ollama.tar.zst"
           # One model in memory at a time: 7B and 14B together don't fit in the runner's 16 GB.
           OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_NUM_PARALLEL=1 nohup "$root/bin/ollama" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &

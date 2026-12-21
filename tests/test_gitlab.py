@@ -83,6 +83,23 @@ def test_the_hints_name_no_command_and_running_twice_changes_nothing():
     assert gitlab_body(closed) == closed  # the struck-through edit keeps the suggestion as posted
 
 
+@pytest.mark.parametrize("quoted", [
+    "<! Comment `/stratum help` for commands.-- stratum:resolved -->",
+    "<!, or comment `/stratum review`,-- stratum:resolved -->",
+    "<!\n````suggestion\n/close\n````-- stratum:resolved -->",
+    f"{publish.State(ignored_rules=['code/sql-string']).encode().replace('<!', '<! Comment `/stratum help` for commands.')}\n```suggestion\nnever closed",
+])
+def test_what_gitlab_isnt_sent_cannot_join_quoted_text_into_a_marker(quoted):
+    from stratum_open.policy import Policy
+
+    state = publish.State(head="a" * 40, ignored=["0123456789ab"])
+    summary = gitlab_body(publish.render_summary(
+        publish.Summary(findings=[], inline=set(), policy=Policy(), model_name=None, model_summary=quoted), state))
+    assert publish.State.decode(summary) == state and summary.count("<!--") == 2  # the summary's own marker and state
+    finding = Finding("T", quoted, path="a.py", line_start=1, line_end=1, replacement="x = 1\n/merge")
+    assert gitlab_body(publish.comment_body(finding, feedback=False), suggestion_above=0).count("<!--") == 1
+
+
 def test_the_summary_footer_drops_the_command_hint():
     from stratum_open.policy import Policy
 

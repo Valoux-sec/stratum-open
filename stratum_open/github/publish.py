@@ -25,8 +25,12 @@ from stratum_open.triage import COLORS, DESCRIPTIONS, KEYS, Triage, label_for
 CHECK_NAME = "Stratum"
 SUMMARY_MARKER = "<!-- stratum:summary -->"
 RESOLVED_MARKER = "<!-- stratum:resolved -->"
-_STATE = re.compile(r"<!-- stratum:state ([A-Za-z0-9+/=]+) -->")
-_FINDING = re.compile(r"<!-- stratum:finding ([0-9a-f]{12}) (\S+) -->")
+# The last one in a comment: Stratum writes its own after the text it quotes.
+_STATE = re.compile(r"<!-- stratum:state ([A-Za-z0-9+/=]+) -->(?![\s\S]*<!-- stratum:state )")
+_FINDING = re.compile(r"<!-- stratum:finding ([0-9a-f]{12}) (\S+) -->(?![\s\S]*<!-- stratum:finding )")
+# A fence that opens a suggestion block, which GitHub offers to commit. Only
+# where a run of backticks or tildes starts, so the search stays linear.
+_SUGGESTION = re.compile(r"((?<!`)`{3,}|(?<!~)~{3,})([ \t]*)suggestion", re.IGNORECASE)
 MAX_STATE_FINDINGS = 80
 MAX_LISTED = 15
 QUIET_SHOWN = 5  # `review.quiet`: the model's findings in view at most, on the lines or in the summary; the rest are folded
@@ -161,6 +165,13 @@ def find_summary(comments: list[dict], bot: str) -> dict | None:
     return mine[-1] if mine else None
 
 
+def unmarked(text: str) -> str:
+    """Text Stratum didn't word (the model's, a file's name, a PR's title) with
+    no "<!--", so no hidden marker in it can pass for one of Stratum's own, and
+    no suggestion block, so there's no change to commit but the one Stratum adds."""
+    return _SUGGESTION.sub(r"\1\2text", text.replace("<!--", "&lt;!--"))
+
+
 def _is_bot(comment: dict, bot: str) -> bool:
     return ((comment.get("user") or {}).get("login") or comment.get("author") or "").lower() == bot.lower()
 
@@ -174,10 +185,12 @@ def comment_body(finding: Finding, *, feedback: bool, by_fingerprint: bool = Fal
     lines = [f"**{LABEL[finding.severity]} · {finding.category}:** {finding.title}", "", finding.detail]
     if finding.suggestion:
         lines += ["", f"**Fix:** {finding.suggestion}"]
+    lines = [unmarked("\n".join(lines))]
     # Code to commit can't be put in backticks the way demention() does, so a
     # suggestion with a line that would read as a `/stratum` command is left
     # out, even one inside a fence of its own: the fences around it can change.
-    if finding.replacement is not None and not COMMAND.search(finding.replacement):
+    # So is one with a marker like Stratum's own, which can't be escaped either.
+    if finding.replacement is not None and not COMMAND.search(finding.replacement) and "<!-- stratum:" not in finding.replacement:
         # The fence has to be longer than any run of backticks inside, or GitHub ends the block early.
         longest = max((len(run) for run in re.findall(r"`+", finding.replacement)), default=0)
         fence = "`" * max(3, longest + 1)
@@ -219,7 +232,7 @@ def closed_body(body: str, reason: str) -> str:
     The finding marker stays, so Stratum still knows the thread."""
     marker = _FINDING.search(body)
     original = _FINDING.sub("", body).strip()
-    title = original.split("\n", 1)[0].replace("**", "").strip()
+    title = unmarked(original.split("\n", 1)[0].replace("**", "").strip())
     return (
         f"~~{title}~~\n\n**{reason}**\n\n<details><summary>The original comment</summary>\n\n{original}\n\n</details>\n"
         f"{RESOLVED_MARKER}\n{marker.group(0) if marker else ''}"
@@ -382,7 +395,7 @@ class Summary:
 
 
 def render_summary(summary: Summary, state: State) -> str:
-    lines = [SUMMARY_MARKER, "### Stratum review", ""]
+    lines = ["### Stratum review", ""]
     if summary.model_summary:
         lines.append(f"**What this PR does:** {summary.model_summary}")
     if summary.matches_description in ("partly", "no"):
@@ -460,7 +473,7 @@ def render_summary(summary: Summary, state: State) -> str:
         details.append("More from the project's history:" + "".join(f"\n  - {note}" for note in more_notes))
     lines += ["<details><summary>What was reviewed</summary>", ""] + [f"- {d}" for d in details] + ["", "</details>", ""]
     lines.append("<sub>[Stratum Open](https://github.com/stratum-org/stratum-open): review and triage on a model the maintainers run. Comment `/stratum help` for commands.</sub>")
-    body = "\n".join(lines)
+    body = SUMMARY_MARKER + "\n" + unmarked("\n".join(lines))
     encoded = state.encode()
     while len(body) + len(encoded) > COMMENT_LIMIT and state.findings:
         state.findings = state.findings[: len(state.findings) // 2]

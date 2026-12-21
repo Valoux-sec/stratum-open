@@ -18,8 +18,8 @@ set -euo pipefail
 
 model="${1:?usage: start-ollama.sh <model>}"
 root="${STRATUM_OLLAMA_ROOT:-$HOME/.stratum-ollama}"
-version="0.40.13"
-sha256="c9490e0f520be21271d969e6703f012268b1d39f8b70dd58854e5bfef7a75bb6"
+version="0.40.22"
+sha256="6145ff43ff5238ad5ff4ddec271f45ab87e6f068dd6be8c288b95417e78c4bc2"
 cache_limit=$((9 * 1024 * 1024 * 1024))
 headroom=$((3 * 1024 * 1024 * 1024))
 
