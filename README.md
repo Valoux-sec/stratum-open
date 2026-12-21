@@ -65,7 +65,9 @@ review:
   endpoint: off
 ```
 
-To leave the policy alone, set the Action's `model-endpoint: off` instead; it wins over `ollama-model`. Either way, no PR's code goes to a model, the runner doesn't start Ollama even with `ollama-model` set, the summary says the model is off and the review is checks only, and `/stratum explain` and `/stratum ask`, which need a model, say so when they're used. `off` works the same in the GitHub App, in GitLab CI and in `stratum-open mcp`; `stratum-open review --no-model` does it for one run. Under the App, a repo's `off` holds even though the server sets `STRATUM_MODEL_ENDPOINT` for every repo.
+To leave the policy alone, set the Action's `model-endpoint: off` instead; it wins over `ollama-model`. Either way, no PR's code goes to a model, the runner doesn't start Ollama even with `ollama-model` set, the summary says the model is off and the review is checks only, and `/stratum explain` and `/stratum ask`, which need a model, say so when they're used. `off` works the same in the GitHub App, in GitLab CI and in `stratum-open mcp`; `stratum-open review --no-model` does it for one run. Under the App, a repo's `off` holds even though the server sets `STRATUM_MODEL_ENDPOINT` for every repo. `off` comes in the release after 0.3.0.
+
+A checks-only job took a median of 20 seconds on GitHub's free runner, once it had one, on [19 open PRs](benchmark/results/2026-12-21-checks-only-actions-cpu/summary.md). That's without posting the comments.
 
 `off` also holds when the rest of the policy file can't be used: Stratum falls back to the defaults, but keeps the model off. In a file that isn't valid YAML at all, it looks for an `endpoint: off` line, so keep that line as written above. An endpoint that's neither a URL nor `off`, a typo like `none`, gets a warning in the summary.
 

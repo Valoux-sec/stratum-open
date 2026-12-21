@@ -296,6 +296,7 @@ after adding or marking a run, run `python benchmark/results_page.py`.
 | [2026-11-21-build-checks-actions-cpu](results/2026-11-21-build-checks-actions-cpu/summary.md) | GitHub runner, 4 CPUs, no GPU, in a container | `checks.go_vet` and `checks.clippy` (off by default) on 119 PRs built at their head: nothing on the 987 lines 60 Go PRs add or on the 2,839 lines 59 Rust PRs add. Of everything the programs reported, kept or not, one issue: SA1019 on a deprecated name, true but harmless. A first build with nothing cached took 22 to 62 s for Go and 2 to 119 s for Rust ([notes](results/2026-11-21-build-checks-actions-cpu/notes.md)) |
 | [2026-11-21-gpt-oss-test-split-actions-cpu](results/2026-11-21-gpt-oss-test-split-actions-cpu/summary.md) | GitHub runner, 4 CPUs, no GPU | `gpt-oss:20b` with `review.logic_pass` and `review.context_lines: 10` on the 20 cases kept back from tuning, run again on the code of 21 Nov: 14 of 20 found, against 5 of 20 for the default; 7 comments on 20 clean PRs, 6 of them wrong, against 3. They're now the default for `gpt-oss` ([notes](results/2026-11-21-gpt-oss-test-split-actions-cpu/notes.md)) |
 
-One folder holds no run of its own: [2026-11-13-quiet](results/2026-11-13-quiet/summary.md) tries the patterns `review.quiet` uses
+Two folders hold nothing a scorer counts, so RESULTS.md lists them at the end. [2026-11-13-quiet](results/2026-11-13-quiet/summary.md) tries the patterns `review.quiet` uses
 on the findings the runs above left and people marked. They leave out 41 of the 215 marked wrong and none of the 220 marked right
-([notes](results/2026-11-13-quiet/notes.md)). With nothing in it a scorer counts, RESULTS.md lists it at the end.
+([notes](results/2026-11-13-quiet/notes.md)). [2026-12-21-checks-only-actions-cpu](results/2026-12-21-checks-only-actions-cpu/summary.md)
+times a review with the model off on GitHub's free runner: a median of 20 seconds for the whole job and 4 for the review itself, on 19 open PRs.
