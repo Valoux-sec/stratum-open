@@ -113,9 +113,12 @@ def triage(
     mismatch: str = "",
     record: AuthorRecord | None = None,
     agent: AgentResult | None = None,
+    description_unknown: bool = False,
 ) -> Triage:
     """`agent`: whether a coding agent wrote the PR; only `likely` counts, and
-    only under `triage.agent_prs`."""
+    only under `triage.agent_prs`. `description_unknown`: a model reviews this
+    PR, but this run has no verdict on its description (the call failed, or a
+    re-sort at a head the model has already read)."""
     needs_human = _needs_human_reasons(findings)
     agent_rules = policy.triage.agent_prs if agent is not None and agent.likely else None
     if agent_rules and agent_rules.needs_maintainer:
@@ -174,9 +177,23 @@ def triage(
         key, reasons = "low_effort", low_effort + ([HELD] if held else [])
     elif held:
         key, reasons = "needs_human", [HELD]
+    elif policy.triage.label_low_effort and len(evidence) + _unknown(facts, description_unknown) < policy.triage.ready_min_evidence:
+        key, reasons = "low_effort", low_effort + [_too_little(evidence, policy.triage.ready_min_evidence)]
     else:
         key, reasons = "ready", []
     return Triage(key, reasons, evidence, _score(facts, evidence, needs_work, low_effort))
+
+
+def _unknown(facts: PRFacts, description_unknown: bool) -> int:
+    """How many things could still speak for the PR but aren't known yet.
+    `triage.ready_min_evidence` counts them as if they did, so a PR is never
+    `low effort` for what the review couldn't know. No CI at all is known."""
+    return (facts.ci in (CI.PENDING, None)) + (facts.linked_issues is None) + description_unknown
+
+
+def _too_little(evidence: list[str], needed: int) -> str:
+    have = f"Only {count(len(evidence), 'thing')}" if evidence else "Nothing"
+    return f"{have} in its favour, and this project's `ready` needs {needed} (`triage.ready_min_evidence`)."
 
 
 def _needs_human_reasons(findings: list[Finding]) -> list[str]:
@@ -214,6 +231,18 @@ def render_queue(rows: list[tuple[PRFacts, Triage | None]], policy: Policy) -> s
     ]
     order = {"ready": 0, "needs_human": 1, "needs_work": 2, "low_effort": 3}
     reviewed = [(f, t) for f, t in rows if t is not None]
+    # Two PRs that close the same issue usually mean one of them won't be merged: worth deciding which before reviewing both.
+    same = _same_issue(rows)
+    if same:
+        where = {facts.number: (f"`{label_for(policy, result.key)}`" if result else "not reviewed yet") for facts, result in rows}
+        lines += [f"### Open PRs for the same issue ({len(same)})", ""]
+        lines += [f"- #{issue}: " + ", ".join(f"#{n} ({where[n]})" for n in numbers) for issue, numbers in same.items()]
+        lines.append("")
+    also = {}
+    for n in {n for numbers in same.values() for n in numbers}:
+        others = sorted({m for numbers in same.values() if n in numbers for m in numbers} - {n})
+        # Every line naming every other PR could take the issue past GitHub's 65,536 characters.
+        also[n] = " · same issue as " + ", ".join(f"#{m}" for m in others[:5]) + (f" and {len(others) - 5} more" if len(others) > 5 else "")
     for key in sorted(order, key=order.get):
         group = sorted((pair for pair in reviewed if pair[1].key == key), key=lambda pair: -pair[1].score)
         if not group:
@@ -222,9 +251,19 @@ def render_queue(rows: list[tuple[PRFacts, Triage | None]], policy: Policy) -> s
         for facts, result in group:
             why = "; ".join(result.reasons or result.evidence)[:180]
             # Titles and finding titles (model text) alike: nobody named in them is pinged.
-            lines.append(demention(f"- #{facts.number} {facts.title[:80]} · +{facts.additions}/−{facts.deletions}" + (f" · {why}" if why else "")))
+            lines.append(demention(f"- #{facts.number} {facts.title[:80]} · +{facts.additions}/−{facts.deletions}{also.get(facts.number, '')}"
+                                   + (f" · {why}" if why else "")))
         lines.append("")
     waiting = [f for f, t in rows if t is None]
     if waiting:
-        lines += [f"### Not reviewed yet ({len(waiting)})", ""] + [demention(f"- #{f.number} {f.title[:80]}") for f in waiting] + [""]
+        lines += [f"### Not reviewed yet ({len(waiting)})", ""] + [demention(f"- #{f.number} {f.title[:80]}{also.get(f.number, '')}") for f in waiting] + [""]
     return "\n".join(lines)
+
+
+def _same_issue(rows: list[tuple[PRFacts, Triage | None]]) -> dict[int, list[int]]:
+    """Each issue that more than one of the PRs closes, with those PRs, oldest first."""
+    by_issue: dict[int, list[int]] = {}
+    for facts, _ in rows:
+        for issue in dict.fromkeys(facts.linked_issues or []):
+            by_issue.setdefault(issue, []).append(facts.number)
+    return {issue: sorted(numbers) for issue, numbers in sorted(by_issue.items()) if len(numbers) > 1}

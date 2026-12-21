@@ -82,8 +82,9 @@ def run_checks(
         ("coding-agent files", lambda: agents.check_instruction_files(files)),
         ("hidden Unicode", lambda: agents.check_hidden_unicode(files)),
         ("dependency", lambda: dependencies.check(files, policy, lookup=registry, contents=contents)),
-        ("Bandit", lambda: bandit.check(files, contents, keep_low=policy.checks.bandit_low)),
     ]
+    if policy.checks.bandit:
+        checks.append(("Bandit", lambda: bandit.check(files, contents, keep_low=policy.checks.bandit_low)))
     if policy.checks.ruff:
         checks.append(("Ruff", lambda: ruff.check(files, contents)))
     if policy.checks.shellcheck:

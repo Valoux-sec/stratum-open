@@ -361,7 +361,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
     sorted_pr = triage(
         facts, findings, policy,
         matches_description=result.matches_description if result else "", mismatch=result.mismatch if result else "",
-        record=record, agent=agent,
+        record=record, agent=agent, description_unknown=ctx.model is not None and not (result and result.matches_description),
     )
 
     coverage = _large_coverage(large) + _coverage(result, incremental, changed - retried if changed is not None else None, state.head, files,
@@ -597,15 +597,16 @@ def to_read(policy: Policy, files: list[FileDiff], *, around: bool = False) -> t
     were, beyond those, to read after them (see `read_contents`).
 
     The first list: workflows and manifests always (they're small), Python
-    files for Bandit when it's installed (and for Ruff, when `checks.ruff` is
-    on), and otherwise the Python files whose change touches async code, for
-    the missing-await check, and with `checks.install_time` on `setup.py`, for
-    the names it imports. With `checks.floating_promises` on and its
-    parser installed, the JavaScript and TypeScript files that add a line
-    starting with a call. With `checks.shellcheck` on and ShellCheck on PATH,
-    the shell scripts, and the files with no extension that may be one (their
-    first line says). With `around` (the profile shows code around each
-    hunk), the biggest changes the model will read too.
+    files for Bandit when it's installed, unless `checks.bandit` is off (and
+    for Ruff, when `checks.ruff` is on), and otherwise the Python files whose
+    change touches async code, for the missing-await check, and with
+    `checks.install_time` on `setup.py`, for the names it imports. With
+    `checks.floating_promises` on and its parser installed, the JavaScript
+    and TypeScript files that add a line starting with a call. With
+    `checks.shellcheck` on and ShellCheck on PATH, the shell scripts, and the
+    files with no extension that may be one (their first line says). With
+    `around` (the profile shows code around each hunk), the biggest changes
+    the model will read too.
 
     The moved files are needed because the diff shows none of their lines as
     added. The ones the checks gain most on come first, so a PR padded with
@@ -626,7 +627,7 @@ def to_read(policy: Policy, files: list[FileDiff], *, around: bool = False) -> t
     # A PR full of edited tests, or of files moved with edits, mustn't push the code out.
     python = sorted((f for f in live if f.path.endswith(".py")),
                     key=lambda f: (not bandit.scope(f.path), moved_into(f, bandit.scope), -f.additions))
-    whole = bandit.available() or (policy.checks.ruff and ruff.available())
+    whole = (policy.checks.bandit and bandit.available()) or (policy.checks.ruff and ruff.available())
     fetch += (python if whole else [f for f in python if touches_async(f) or (policy.checks.install_time and f.path.rsplit("/", 1)[-1] == "setup.py")])[:MAX_BANDIT_FILES]
     if policy.checks.floating_promises and promises.available():
         fetch += [f for f in live if promises.worth_reading(f)][:MAX_PROMISE_FILES]
@@ -857,7 +858,7 @@ def _coverage(result: ReviewResult | None, incremental: bool, changed: set[str] 
     moved = [f.path for f in files if moved_in(f) and f.path in contents]
     if moved:
         lines.append("Checked in full, since they moved to where the checks do more: " + ", ".join(f"`{p}`" for p in moved[:10]))
-    for on, tool, name in ((True, bandit, "Bandit"),
+    for on, tool, name in ((policy is None or policy.checks.bandit, bandit, "Bandit"),
                            (policy is not None and policy.checks.ruff, ruff, "Ruff"),
                            (policy is not None and policy.checks.shellcheck, shellcheck, "ShellCheck"),
                            (policy is not None and policy.checks.actionlint, actionlint, "actionlint")):
