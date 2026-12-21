@@ -191,3 +191,4 @@ These folders under results/ are in none of the tables above:
 | Folder | Why |
 | --- | --- |
 | [2026-11-13-quiet](results/2026-11-13-quiet/) | it has no results that a scorer counts |
+| [2026-12-21-checks-only-actions-cpu](results/2026-12-21-checks-only-actions-cpu/) | it has no results that a scorer counts |
