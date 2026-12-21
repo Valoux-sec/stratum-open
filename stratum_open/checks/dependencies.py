@@ -53,7 +53,7 @@ import requests
 
 from stratum_open import __version__
 from stratum_open.checks.common import basename, checked_lines, view
-from stratum_open.checks.popular import BY_ECOSYSTEM, KNOWN
+from stratum_open.checks.popular import BY_ECOSYSTEM, ESTABLISHED, KNOWN
 from stratum_open.diff import FileDiff
 from stratum_open.findings import SEVERITIES, Finding
 from stratum_open.policy import Policy
@@ -818,11 +818,12 @@ _POPULAR = {
     ecosystem: {normalise(name, ecosystem): name for name in names} for ecosystem, names in BY_ECOSYSTEM.items()
 }
 _KNOWN = {ecosystem: frozenset(normalise(name, ecosystem) for name in names) for ecosystem, names in KNOWN.items()}
+_ESTABLISHED = {ecosystem: frozenset(normalise(name, ecosystem) for name in names) for ecosystem, names in ESTABLISHED.items()}
 _SEPARATORS = re.compile(r"[-_.]")
 _PARTS = re.compile(r"[-_./]")
 
 
-def lookalike(name: str, ecosystem: str) -> str | None:
+def lookalike(name: str, ecosystem: str, established: bool = True) -> str | None:
     """The popular package `name` is probably a typo of, if any.
 
     Names are compared a part at a time (split on `-_./`), so plugin families
@@ -831,13 +832,15 @@ def lookalike(name: str, ecosystem: str) -> str | None:
     edit of the popular one's (two if it's 8+ characters long), or have two
     neighbouring characters swapped. Parts under five characters count only
     for a swap. Names that differ only in `-_.` always count. Names in
-    `popular.KNOWN` are real packages: they're never flagged, but nothing is
-    compared against them."""
+    `popular.KNOWN` and `popular.ESTABLISHED` (each registry's most-downloaded
+    packages) are real packages: they're never flagged, but nothing is
+    compared against them. `established=False` leaves ESTABLISHED out, to see
+    which of its names would be flagged."""
     popular = _POPULAR.get(ecosystem)
     if not popular:
         return None
     key = normalise(name, ecosystem)
-    if key in popular or key in _KNOWN.get(ecosystem, ()):
+    if key in popular or key in _KNOWN.get(ecosystem, ()) or (established and key in _ESTABLISHED.get(ecosystem, ())):
         return None
     squashed = _SEPARATORS.sub("", key)
     for candidate, shown in popular.items():

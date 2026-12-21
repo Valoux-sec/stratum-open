@@ -35,6 +35,7 @@ review:
                                #   strict: for models up to about 8B, which can't tell (cuts their wrong comments by ~60%);
                                #   lenient: for 14B-class models, which can (keeps their real catches, drops ~30% of the wrong ones)
   reasoning: default           # default | low | off: how long a thinking model (gpt-oss, Qwen3) thinks first; on a CPU, `low` leaves room for the answer
+                               #   `off` asks for none: `think: false` on Ollama, `enable_thinking: false` for the model's chat template on vLLM and llama-server
                                #   gpt-oss gets `reasoning: low`, `verify: strict`, `logic_pass: true` and `context_lines: 10` unless this file sets them
   logic_pass: false            # true adds one call per chunk that looks only for logic errors (a condition the wrong way round, an off-by-one,
                                #   `and` for `or`), working through the added lines that make a decision one at a time
@@ -64,6 +65,7 @@ review:
   learn_lookback: 100          # how many of the repo's latest inline comments (and PR comments) that reads; one API call per 100, at most 500
 
 checks:
+  bandit: true                 # Bandit's Python security checks, when it's installed (the Action installs it; elsewhere, the bandit extra); false turns them off
   bandit_low: false            # profile: keep Bandit's low-severity results too (large: true)
   heuristics: false            # profile: a finding per file in a risky area (auth, migrations, CI, dependencies) and for weakened tests (large: true)
   ruff: false                  # true reports errors Ruff finds on added Python lines (an undefined name, a format string that raises); needs Ruff installed (the ruff extra)
@@ -107,6 +109,10 @@ triage:
     needs_human: "triage: needs a maintainer"
     agent_written: "triage: agent-written"   # with agent_prs.label; it says who probably wrote the PR, not whether it's good
   label_low_effort: true
+  ready_min_evidence: 0        # a PR is "ready" only with this many things in its favour (CI passes, a linked issue, tests,
+                               #   the change matches its description); with fewer it's "low effort" (with label_low_effort).
+                               #   What a review can't know yet, such as CI that's still running, isn't counted against it.
+                               #   A docs-only PR has no tests to change, so it has to reach the number with the others
   require_linked_issue: false  # true labels PRs with no linked issue "needs work"
   close_without_issue: false   # true closes them, with a comment saying why
   queue: true                  # the "Stratum triage queue" issue; false stops rebuilding it (close the issue yourself)

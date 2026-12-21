@@ -113,9 +113,12 @@ def triage(
     mismatch: str = "",
     record: AuthorRecord | None = None,
     agent: AgentResult | None = None,
+    description_unknown: bool = False,
 ) -> Triage:
     """`agent`: whether a coding agent wrote the PR; only `likely` counts, and
-    only under `triage.agent_prs`."""
+    only under `triage.agent_prs`. `description_unknown`: a model reviews this
+    PR, but this run has no verdict on its description (the call failed, or a
+    re-sort at a head the model has already read)."""
     needs_human = _needs_human_reasons(findings)
     agent_rules = policy.triage.agent_prs if agent is not None and agent.likely else None
     if agent_rules and agent_rules.needs_maintainer:
@@ -174,9 +177,23 @@ def triage(
         key, reasons = "low_effort", low_effort + ([HELD] if held else [])
     elif held:
         key, reasons = "needs_human", [HELD]
+    elif policy.triage.label_low_effort and len(evidence) + _unknown(facts, description_unknown) < policy.triage.ready_min_evidence:
+        key, reasons = "low_effort", low_effort + [_too_little(evidence, policy.triage.ready_min_evidence)]
     else:
         key, reasons = "ready", []
     return Triage(key, reasons, evidence, _score(facts, evidence, needs_work, low_effort))
+
+
+def _unknown(facts: PRFacts, description_unknown: bool) -> int:
+    """How many things could still speak for the PR but aren't known yet.
+    `triage.ready_min_evidence` counts them as if they did, so a PR is never
+    `low effort` for what the review couldn't know. No CI at all is known."""
+    return (facts.ci in (CI.PENDING, None)) + (facts.linked_issues is None) + description_unknown
+
+
+def _too_little(evidence: list[str], needed: int) -> str:
+    have = f"Only {count(len(evidence), 'thing')}" if evidence else "Nothing"
+    return f"{have} in its favour, and this project's `ready` needs {needed} (`triage.ready_min_evidence`)."
 
 
 def _needs_human_reasons(findings: list[Finding]) -> list[str]:

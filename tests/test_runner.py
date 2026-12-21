@@ -1578,6 +1578,26 @@ def test_the_coverage_line_gives_each_reason_its_own_files(monkeypatch):
             in gh.issue_comments_[7][-1]["body"])
 
 
+def test_with_checks_bandit_off_no_file_is_fetched_for_it_or_said_to_be_unread(monkeypatch):
+    monkeypatch.setattr("stratum_open.checks.bandit.available", lambda: True)
+    monkeypatch.setattr("stratum_open.checks.bandit.run_bandit", lambda sources: [])
+    asked = []
+
+    class Counting(FakeGitHub):
+        def file_text(self, path, ref, *, max_bytes=None):
+            asked.append(path)
+            return super().file_text(path, ref, max_bytes=max_bytes)
+
+    def body(policy):
+        asked.clear()
+        gh = Counting(diff=new_file("app/a.py", ["x = 1"]))  # whose text it doesn't have
+        review_pull(context(gh, None, parse_policy(policy)), 7)
+        return gh.issue_comments_[7][-1]["body"]
+
+    assert "Not read by Bandit" in body("") and asked == ["app/a.py"]
+    assert "Bandit" not in body("checks:\n  bandit: false\n") and asked == []
+
+
 def test_a_name_its_module_doesnt_define_is_reported_when_the_policy_asks(tmp_path):
     for path, text in {"app/__init__.py": "", "app/db.py": "def connect():\n    pass\n", "app/users.py": "import sqlite3\n"}.items():
         (tmp_path / path).parent.mkdir(exist_ok=True)

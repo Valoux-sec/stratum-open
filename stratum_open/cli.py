@@ -317,7 +317,7 @@ def _missing_tools(policy: Policy, files: list) -> list[str]:
 
     if not any(f.status != "deleted" and not f.binary and f.added() and bandit.scope(f.path) for f in files):
         return []
-    missing = [name for name, tool, on in (("Bandit", bandit, True), ("Ruff", ruff, policy.checks.ruff)) if on and not tool.available()]
+    missing = [name for name, tool, on in (("Bandit", bandit, policy.checks.bandit), ("Ruff", ruff, policy.checks.ruff)) if on and not tool.available()]
     if not missing:
         return []
     packages = " and ".join(f"`{name.lower()}`" for name in missing)

@@ -155,6 +155,44 @@ def test_a_review_names_the_other_open_prs_that_close_its_issues(fake_github, ma
     asked = [r for r in fake_github.requests_to("POST", r"^/graphql$") if "closedByPullRequestsReferences" in r["body"]["query"]]
     assert len(asked) == 1  # one query for all of the PR's issues
     assert "{nodes{number state repository{nameWithOwner}}}" in asked[0]["body"]["query"]
+
+
+CLEAN = DIFF.replace(f"+    {SQL_LINE}", '+    cur = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,))')
+PASSED = [{"name": "tests", "status": "completed", "conclusion": "success"}]
+
+
+def test_ready_min_evidence_doesnt_count_running_ci_against_a_pr(fake_github, make_context, logs):
+    fake_github.add_pull(7, diff=CLEAN, linked_issues=[3])
+    fake_github.ci_runs[HEAD] = [{"name": "tests", "status": "in_progress", "conclusion": None}]
+    ctx = make_context(model=None, policy_text=ON + "  ready_min_evidence: 2\n")
+    assert review_pull(ctx, 7).triage.key == "ready"  # when the PR is opened, its CI has only started
+    fake_github.ci_runs[HEAD] = []
+    assert review_pull(ctx, 7).triage.key == "low_effort"
+    assert fake_github.labels_on(7) == ["triage: low effort"]
+    assert_contract(fake_github, number=7, head=HEAD, logs=logs)
+
+
+def test_ready_min_evidence_keeps_a_pr_ready_when_the_model_gives_no_verdict(fake_github, make_context, fake_model, logs):
+    fake_github.add_pull(7, diff=CLEAN, linked_issues=[])
+    fake_github.ci_runs[HEAD] = PASSED
+    ctx = make_context(policy_text=ON + "  ready_min_evidence: 2\n")
+    fake_model.default = Response.status(500)
+    assert review_pull(ctx, 7).triage.key == "ready"  # the call failed: whether it matches its description isn't known
+    fake_model.default = Response.ok(json_reply([]))
+    assert review_pull(ctx, 7).triage.evidence == ["CI passes.", "The change matches its description."]
+    calls = len(fake_model.chat_calls)
+    assert review_pull(ctx, 7, at=HEAD).triage.key == "ready"  # CI ran again: the same head, and no model call
+    assert len(fake_model.chat_calls) == calls and fake_github.labels_on(7) == ["triage: ready"]
+    assert_contract(fake_github, number=7, head=HEAD, logs=logs)
+
+
+def test_ready_min_evidence_expects_no_verdict_with_the_model_off(fake_github, make_context, logs):
+    fake_github.add_pull(7, diff=CLEAN, linked_issues=[])
+    fake_github.ci_runs[HEAD] = PASSED
+    off = "review:\n  endpoint: off\n" + ON
+    outcome = review_pull(make_context(model=None, policy_text=off + "  ready_min_evidence: 2\n"), 7)
+    assert outcome.triage.key == "low_effort"  # no model will ever say it matches, so one thing is all it has
+    assert review_pull(make_context(model=None, policy_text=off + "  ready_min_evidence: 1\n"), 7).triage.key == "ready"
     assert_contract(fake_github, number=7, head=HEAD, logs=logs)
 
 

@@ -1,6 +1,7 @@
 import copy
 import json
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -788,3 +789,15 @@ def test_ollama_doesnt_start_when_the_model_is_off():
     for step in (early, steps["Review"]):
         assert step["env"]["STRATUM_MODEL_ENDPOINT"] == (
             "${{ inputs.model-endpoint != 'off' && inputs.ollama-model != '' && 'http://localhost:11434/v1' || inputs.model-endpoint }}")
+
+
+def test_the_action_installs_bandit():
+    """A2 in #50: the Action installs the `bandit` extra, so Bandit's checks
+    run without the workflow installing it, as the README says. The extra is
+    the release the README's false-alarm figure was measured with."""
+    steps = {step.get("name"): step for step in workflow("action.yml")["runs"]["steps"]}
+    assert steps["Install Stratum Open"]["run"].endswith('"${GITHUB_ACTION_PATH}[bandit]"')
+    root = Path(__file__).parent.parent
+    [measured] = re.findall(r"Bandit ([\d.]+) was installed", (root / "benchmark/results/2026-11-07-checks/summary.md").read_text(encoding="utf-8"))
+    pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject["project"]["optional-dependencies"]["bandit"] == [f"bandit=={measured}"]
