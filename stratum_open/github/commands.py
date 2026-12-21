@@ -169,10 +169,10 @@ def handle(ctx: Context, event: str, payload: dict) -> str | None:
     if name == "ask":
         return _ask(ctx, number, author, f"{arg}\n{rest}".strip(), thread_root if inline else None, reply)
     if name == "triage":
-        reply(_triage_text(ctx, number))
+        reply(publish.unmarked(_triage_text(ctx, number)))
         return "triage"
     if name == "record":
-        reply(_record_text(ctx, author))
+        reply(publish.unmarked(_record_text(ctx, author)))
         return "record"
     reply(help_text(ctx.policy.commands))
     return "help"
@@ -501,7 +501,7 @@ def _safe(text: str) -> str:
     pages nobody and no line reads as a command. And no suggestion block, so
     there's no change to commit, and no "<!--", so no hidden marker in it can
     pass for Stratum's own (its summary and state, or a counted answer)."""
-    text = _SUGGESTION.sub(r"\1\2text", text.replace("<!--", "&lt;!--"))
+    text = _SUGGESTION.sub(r"\1\2text", publish.unmarked(text))
     return demention(text)
 
 
