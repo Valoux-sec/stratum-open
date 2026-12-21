@@ -932,12 +932,48 @@ def test_a_new_diff_never_gets_what_the_model_said_of_the_last_one():
 
 
 @pytest.mark.parametrize("key", ["title", "body"])
-def test_a_fixed_title_or_description_clears_what_the_model_said_of_the_old_one(key):
+@pytest.mark.parametrize("answer, verdict", [(NO, SAID_NO), (YES, SAID_YES)])
+def test_an_edited_title_or_description_has_the_model_asked_again(key, answer, verdict):
+    gh = FakeGitHub(diff=CLEAN, permissions={"mona": "write"})
+    review_pull(context(gh, FakeModel(NO)), 7)
+    gh.pulls[7][key] += "."
+    # An ignore asks the model nothing, and doesn't settle it for the runs after it.
+    handle(context(gh, FakeModel()), *comment_event("/stratum ignore model:dead-code", login="mona"))
+    assert said(gh) == SAID_NOTHING
+    model = FakeModel(answer)
+    for _ in range(2):  # CI finished, twice
+        review_pull(context(gh, model), 7, at="a" * 40)
+        assert said(gh) == verdict and len(model.prompts) == 1
+
+
+def test_no_description_and_an_empty_one_are_the_same():
+    gh = FakeGitHub(diff=CLEAN)
+    gh.pulls[7]["body"] = None
+    review_pull(context(gh, FakeModel(NO)), 7)
+    gh.pulls[7]["body"] = ""
+    model = FakeModel()
+    review_pull(context(gh, model), 7, at="a" * 40)
+    assert said(gh) == SAID_NO and not model.prompts
+
+
+def test_a_push_the_model_isnt_sent_keeps_what_it_said():
     gh = FakeGitHub(diff=CLEAN)
     review_pull(context(gh, FakeModel(NO)), 7)
-    gh.pulls[7][key] = "Convert the input to an int"
-    review_pull(context(gh, FakeModel()), 7, at="a" * 40)  # CI finished: the model isn't asked again
-    assert said(gh) == SAID_NOTHING
+    gh.compare[("a" * 40, "b" * 40)] = ["logo.png"]
+    gh.move_head(7, "b" * 40, CLEAN + "diff --git a/logo.png b/logo.png\nindex 1111111..2222222 100644\nBinary files a/logo.png and b/logo.png differ\n")
+    model = FakeModel()
+    review_pull(context(gh, model), 7)
+    assert said(gh) == SAID_NO and not model.prompts
+
+
+def test_reading_every_file_again_replaces_what_the_model_said():
+    gh = FakeGitHub(diff=CLEAN)
+    review_pull(context(gh, FakeModel(NO)), 7)
+    gh.move_head(7, "b" * 40)  # a rebase: the same diff
+    review_pull(context(gh, FakeModel(DOWN_REPLY)), 7)
+    assert said(gh) == SAID_NO
+    review_pull(context(gh, FakeModel(YES)), 7)  # what it couldn't read is all of it
+    assert said(gh) == SAID_YES
 
 
 def test_a_no_about_the_old_description_doesnt_outlast_a_yes_about_the_new_one():
@@ -948,13 +984,13 @@ def test_a_no_about_the_old_description_doesnt_outlast_a_yes_about_the_new_one()
     assert said(gh)[2] == ("Converts the input.", "yes", "")
 
 
-def test_a_new_base_clears_what_the_model_said_of_the_old_diff():
+def test_a_new_base_has_the_model_asked_again():
     gh = FakeGitHub(diff=two_files())
     review_pull(context(gh, FakeModel(NO, YES), policy=SPLIT), 7)
     assert said(gh)[2][1] == "no"
     gh.move_head(7, "a" * 40, CLEAN)  # the same commit, against another branch
-    review_pull(context(gh, FakeModel(), policy=SPLIT), 7, at="a" * 40)
-    assert said(gh)[2] == ("", "", "")
+    review_pull(context(gh, FakeModel(YES), policy=SPLIT), 7, at="a" * 40)
+    assert said(gh)[2] == ("Converts the input.", "yes", "")
 
 
 def test_a_pr_the_model_can_never_read_has_no_verdict_to_wait_for():

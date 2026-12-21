@@ -96,7 +96,7 @@ class State:
     head: str = ""  # the last commit reviewed; the model read it all except `unread`
     findings: list[dict[str, Any]] = field(default_factory=list)  # model findings, with "snippet"
     # What the model said of the PR as a whole, as in `Summary`; "" when it hasn't answered. `said_of`: a hash
-    # of the title, description and diff it said it of.
+    # of what it said it of (the title, the description, and the diff of the files it can be sent).
     said_of: str = ""
     model_summary: str = ""
     matches_description: str = ""
