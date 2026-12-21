@@ -189,6 +189,24 @@ def test_a_thread_github_wouldnt_close_still_holds_its_place_under_max_inline_co
     assert not any("Dead code" in c["body"] for review in gh.reviews for c in review["comments"])
 
 
+def test_a_finding_that_comes_back_is_posted_again(gh):
+    """A finding Stratum closed when its code changed gets a new thread if it returns."""
+    review_pull(context(gh, FakeModel(model_answer(findings=[]))), 7)
+    assert open_titles(gh) == [SQL_TITLE]
+
+    gh.move_head(7, "b" * 40, FIXED)
+    gh.compare[("a" * 40, "b" * 40)] = ["app/users.py"]
+    review_pull(context(gh, FakeModel(model_answer(findings=[]))), 7)
+    assert open_titles(gh) == []
+    assert any(publish.resolved_by_stratum(t, BOT) and "SQL built from strings" in t["comments"][0]["body"] for t in gh.threads)
+
+    gh.move_head(7, "c" * 40, DIFF)
+    gh.compare[("b" * 40, "c" * 40)] = ["app/users.py"]
+    review_pull(context(gh, FakeModel(model_answer(findings=[]))), 7)
+    assert open_titles(gh) == [SQL_TITLE]
+    assert len(gh.threads) == 2
+
+
 def test_same_head_costs_no_model_call(gh):
     review_pull(context(gh, FakeModel(model_answer())), 7)
     model = FakeModel()
