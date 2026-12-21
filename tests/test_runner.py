@@ -946,6 +946,31 @@ def test_an_edited_title_or_description_has_the_model_asked_again(key, answer, v
         assert said(gh) == verdict and len(model.prompts) == 1
 
 
+def test_the_model_asked_again_after_an_edit_is_told_what_it_found():
+    # Without that, it can report the same line again in other words, as a second comment.
+    gh = FakeGitHub(diff=CLEAN)
+    found = {"file": "app/util.py", "code": "x = int(x)", "line": 2, "severity": "medium", "category": "bug",
+             "title": "Floats are cut off", "detail": "double(1.5) returns 2.", "fix": "Keep x as it is."}
+    review_pull(context(gh, FakeModel(model_answer(findings=[found]))), 7)
+    gh.pulls[7]["body"] += "."
+    model = FakeModel(YES)
+    outcome = review_pull(context(gh, model), 7, at="a" * 40)
+    assert "Floats are cut off" in model.prompts[0][1]
+    assert [f.title for f in outcome.findings] == ["Floats are cut off"] and len(gh.threads) == 1
+
+
+def test_a_push_of_only_a_file_too_big_to_send_has_the_model_asked_about_the_rest():
+    gh = FakeGitHub(diff=small_and_big())
+    skip = parse_policy("review:\n  profile: small\n  context_tokens: 6000\n  large_patch: skip\ntriage:\n  enabled: true\n")
+    review_pull(context(gh, FakeModel(NO), policy=skip), 7)
+    gh.compare[("a" * 40, "b" * 40)] = ["app/big.py"]
+    gh.move_head(7, "b" * 40, small_and_big().replace("compute(599)", "compute(0)"))
+    model = FakeModel(NO)
+    for _ in range(3):  # the push, then CI finished, twice
+        review_pull(context(gh, model, policy=skip), 7)
+    assert said(gh)[2][1] == "no" and len(model.prompts) == 1
+
+
 def test_no_description_and_an_empty_one_are_the_same():
     gh = FakeGitHub(diff=CLEAN)
     gh.pulls[7]["body"] = None

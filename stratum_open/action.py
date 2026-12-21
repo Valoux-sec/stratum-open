@@ -141,7 +141,8 @@ def _run(env: Mapping[str, str], event_name: str, payload: dict, gh: GitHub, loa
         # CI finished: sort the PR again with its result, and only at the
         # run's commit (`at`): a push since then is the new commit's own
         # review to start, and its CI is still to come. At the same head the
-        # model reads only files the last review couldn't (usually none). The
+        # model reads only files the last review couldn't (usually none), or
+        # all of them if the title or description was edited since. The
         # skip settings apply here too; review.events doesn't, since this isn't
         # a PR event. A PR from a fork isn't named in the event, so it's found
         # by the run's commit, fork and branch, and re-sorted only if Stratum

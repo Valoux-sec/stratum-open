@@ -191,7 +191,8 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
         return Outcome(number, "superseded", note="a newer commit arrived", head=head)
     files = parse_diff(gh.pull_diff(number))
     # What the model judges: the title, the description, and the files it can be sent.
-    judged = repr([pull.get("title") or "", pull.get("body") or "", [f for f in files if sendable(f, ctx.policy.ignored)]])
+    sent = [f for f in files if sendable(f, ctx.policy.ignored)]
+    judged = repr([pull.get("title") or "", pull.get("body") or "", sent])
     said_of = hashlib.sha256(judged.encode()).hexdigest()[:16]
     paths = [f.path for f in files]
     comments = gh.issue_comments(number)
@@ -219,13 +220,14 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
     # review` (a full review) starts them again.
     tries = state.tries_by_path() if state.head == head and not full else {}
     retried: set[str] = set()
-    if changed is not None and reads:
+    incremental = changed is not None
+    if incremental and reads:
         retried = (set(state.unread) & set(paths)) - changed - {p for p, n in tries.items() if n >= MAX_UNUSABLE_TRIES}
         changed = changed | retried
-        # An edited description, say: what the model said is about the old one, and no file is due that would have it asked again.
-        if state.said_of != said_of and not any(f.path in changed and sendable(f, ctx.policy.ignored) for f in files):
-            changed = None
-    incremental = changed is not None
+        # An edited description, say: what the model said is about the old one, and no file is due that would have
+        # it asked again. It reads them all, and is told what it already found, so it doesn't say it twice.
+        if state.said_of != said_of and not any(f.path in changed for f in sent):
+            changed, incremental = set(paths), False
 
     notes, hotspots, boundary, file_notes = _history(ctx, files, pull)
     record = _record(ctx, pull)
@@ -369,7 +371,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
     # A run that reads only some of the files replaces it with something worse, never better (as
     # between the calls of one review); one that reads them all replaces it.
     kept = state if state.said_of == said_of else publish.State()
-    partial = incremental and any(f.path not in changed and sendable(f, policy.ignored) for f in files)
+    partial = incremental and any(f.path not in changed for f in sent)
     model_summary = large.summary if large and large.synthesized else result.summary if result and result.ran else ""
     model_summary = (kept.model_summary or model_summary) if partial else (model_summary or kept.model_summary)
     matches, mismatch = (result.matches_description, result.mismatch) if result else ("", "")
@@ -379,7 +381,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
         facts, findings, policy, matches_description=matches, mismatch=mismatch,
         record=record, agent=agent,
         # Not when no file can be sent to the model: no verdict is coming, then.
-        description_unknown=ctx.model is not None and not matches and any(sendable(f, policy.ignored) for f in files),
+        description_unknown=ctx.model is not None and not matches and bool(sent),
     )
 
     coverage = _large_coverage(large) + _coverage(result, incremental, changed - retried if changed is not None else None, state.head, files,
@@ -417,7 +419,8 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
         unread=state.unread if keep_head else unread,
         tries=state.tries if keep_head else unread_tries,
         findings=[publish.state_finding(f, snippet_of(f, files)) for f in findings if f.source == "model"],
-        said_of=said_of if reads or kept is state else "",  # "": the next run that can ask the model does
+        # "", so the next run that can ask the model does: it's off, or all that was due is too big to send.
+        said_of=said_of if kept is state or (reads and (not partial or result.calls)) else "",
         model_summary=model_summary, matches_description=matches, mismatch=mismatch,
         ignored=state.ignored, ignored_rules=state.ignored_rules,
         triage={**(state.triage if held else sorted_pr.as_dict()), "additions": facts.additions, "deletions": facts.deletions},

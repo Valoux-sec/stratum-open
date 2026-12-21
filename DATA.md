@@ -23,8 +23,9 @@ of what a maintainer ignored, and of the paths of any files the model hasn't
 read yet, each with how many reviews of the commit got no usable answer for
 it. That's how the next push reviews only what changed, plus those files, how
 sorting an unchanged PR again keeps the model's verdict, how an edited title or
-description has the model read the PR again, and how a file that never gets a
-usable answer stops being sent again on the same commit.
+description has the model read the PR again (when no file is due to be read
+anyway), and how a file that never gets a usable answer stops being sent again
+on the same commit.
 With `review.early_checks`, while the model runs it also holds the commit, the
 check run's ID and the fingerprints of the comments the checks posted first,
 so the full review can complete them; the full review removes it. It's the same text the PR's comments
