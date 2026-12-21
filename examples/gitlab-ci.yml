@@ -41,7 +41,7 @@ stratum:
     STRATUM_CONTEXT_TOKENS: "8192"
     STRATUM_CHECKOUT: $CI_PROJECT_DIR/.stratum-default-branch
   cache:
-    key: stratum-ollama-0.40.13-$STRATUM_OLLAMA_MODEL
+    key: stratum-ollama-0.40.22-$STRATUM_OLLAMA_MODEL
     paths:
       - .stratum-ollama/
   script:
