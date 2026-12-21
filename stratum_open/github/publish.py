@@ -25,9 +25,12 @@ from stratum_open.triage import COLORS, DESCRIPTIONS, KEYS, Triage, label_for
 CHECK_NAME = "Stratum"
 SUMMARY_MARKER = "<!-- stratum:summary -->"
 RESOLVED_MARKER = "<!-- stratum:resolved -->"
-# Stratum writes these last, so one anywhere else is text it quoted.
-_STATE = re.compile(r"<!-- stratum:state ([A-Za-z0-9+/=]+) -->\s*\Z")
-_FINDING = re.compile(r"<!-- stratum:finding ([0-9a-f]{12}) (\S+) -->\s*\Z")
+# The last one in a comment: Stratum writes its own after the text it quotes.
+_STATE = re.compile(r"<!-- stratum:state ([A-Za-z0-9+/=]+) -->(?![\s\S]*<!-- stratum:state )")
+_FINDING = re.compile(r"<!-- stratum:finding ([0-9a-f]{12}) (\S+) -->(?![\s\S]*<!-- stratum:finding )")
+# A fence that opens a suggestion block, which GitHub offers to commit. Only
+# where a run of backticks or tildes starts, so the search stays linear.
+_SUGGESTION = re.compile(r"((?<!`)`{3,}|(?<!~)~{3,})([ \t]*)suggestion", re.IGNORECASE)
 MAX_STATE_FINDINGS = 80
 MAX_LISTED = 15
 QUIET_SHOWN = 5  # `review.quiet`: the model's findings in view at most, on the lines or in the summary; the rest are folded
@@ -163,8 +166,9 @@ def find_summary(comments: list[dict], bot: str) -> dict | None:
 
 def unmarked(text: str) -> str:
     """Text Stratum didn't word (the model's, a file's name, a PR's title) with
-    no "<!--", so no hidden marker in it can pass for one of Stratum's own."""
-    return text.replace("<!--", "&lt;!--")
+    no "<!--", so no hidden marker in it can pass for one of Stratum's own, and
+    no suggestion block, so there's no change to commit but the one Stratum adds."""
+    return _SUGGESTION.sub(r"\1\2text", text.replace("<!--", "&lt;!--"))
 
 
 def _is_bot(comment: dict, bot: str) -> bool:
