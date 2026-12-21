@@ -49,8 +49,8 @@ Or, with nothing to run on your machine: copy [examples/try-stratum.yml](example
 ## Quick start: the GitHub Action
 
 1. Copy [examples/stratum.yml](examples/stratum.yml) to `.github/workflows/stratum.yml`.
-2. **On a public repo, allow its trigger.** Since 2 December 2026, GitHub [blocks `pull_request_target` on public repos](https://blog.github.com/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/) unless an Actions policy allows it, and without one the workflow fails to start on every PR. In the repo's **Settings → Actions → Policies**, create a policy:
-   - make it **Active**, and target the workflow file `.github/workflows/stratum.yml`;
+2. **On a public repo, allow its trigger.** Since 2 December 2026, GitHub [blocks `pull_request_target` on public repos](https://blog.github.com/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/) unless an Actions policy allows it, and without one the workflow fails to start on every PR, also where it was installed before then. In the repo's **Settings → Actions → Policies**, create a policy ([GitHub's guide](https://docs.github.com/actions/how-tos/administer/control-workflow-execution)):
+   - make it **Active**, and target only `.github/workflows/stratum.yml`, so it doesn't block events your other workflows use;
    - turn on **Restrict events** and tick every event the workflow uses: `pull_request_target`, `issue_comment`, `pull_request_review_comment`, `schedule` and `workflow_dispatch`, plus `workflow_run` if you uncomment it. The list is what's allowed, so an event you leave out is blocked: without `issue_comment`, the comment commands stop working.
 
 A private repo needs only the first step.
