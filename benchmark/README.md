@@ -122,7 +122,7 @@ python benchmark/removed_names.py commits --repos ../repos --out benchmark/resul
 `build.rs` that runs a command or connects out, and a download piped into a shell. Its 16 cases in risks.yml are 11
 planted and 5 controls. `--only install` keeps a run to its rules, so the other rules' findings on the same merged PRs,
 measured before, don't need marking again. Merged PRs seldom add such code, so the run also read the 43 projects' own
-scripts, Dockerfiles, workflows and manifests whole, as if every line were new
+scripts, Dockerfiles, workflows, actions and manifests whole, as if every line were new
 ([notes](results/2026-12-11-install-time/notes.md)).
 
 ```sh

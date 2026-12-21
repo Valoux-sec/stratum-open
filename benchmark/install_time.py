@@ -1,5 +1,5 @@
 """The install-time rules (`checks.install_time`) on whole files: every
-script, Dockerfile, workflow, package.json, setup.py and build.rs of the
+script, Dockerfile, workflow, action.yml, package.json, setup.py and build.rs of the
 projects in the merged-PR lists, read as if a PR had just added every line.
 Merged PRs seldom add such code, so this is where the rules have something
 to say.
@@ -32,7 +32,7 @@ from stratum_open.diff import parse_diff  # noqa: E402
 LISTS = ("clean.json", "clean-js.json", "clean-go.json", "clean-rust.json", "clean-shell.json", "clean-infra.json")
 # Git's sparse patterns for what the rules read (install_time.scope decides, file by file).
 SPARSE = ("package.json", "setup.py", "build.rs", "*.sh", "*.bash", "*.zsh", "*.ksh", "*.ps1",
-          "Dockerfile", "Dockerfile.*", "*.dockerfile", "Containerfile", ".gitlab-ci.yml", "/.github/workflows/*")
+          "Dockerfile", "Dockerfile.*", "*.dockerfile", "Containerfile", ".gitlab-ci.yml", "/.github/workflows/*", "action.yml", "action.yaml")
 COLUMNS = ["repo", "commit", "path", "line", "rule", "title", "text", "verdict", "note"]
 
 

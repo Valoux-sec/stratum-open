@@ -2,6 +2,8 @@
 
 Run on 2026-12-11 on a laptop, with `checks.install_time` on and nothing else changed from the default policy: the rules read text only and give the same answer on any machine. No model was run, and nothing from the PRs or the projects was executed.
 
+The rules were then changed in review. They now also read composite actions, a command broken with `\`, `&` in a URL, a path or `sudo -u` before the shell, `python3 - --version …`, `from subprocess import …` in `setup.py` and a lifecycle script anywhere on its line, and they leave alone a script whose line only gains a comma. On 2026-12-22 the planted cases and the projects' files were read again with the rules as they are now, and those are the figures here. The merged PRs weren't: that takes about 1,400 GitHub API calls, and one more for each file read whole, so their figures are the first version's.
+
 ```sh
 python benchmark/planted.py checks --risks benchmark/planted/risks.yml --prs benchmark/planted/clean.json \
     --out benchmark/results/2026-12-11-install-time/python \
@@ -28,13 +30,13 @@ That proves less than it sounds, because few of these PRs touch what the rules r
 | `install/build-hook` (`setup.py`, `build.rs`) | 1 | 0 |
 | `install/pipe-to-shell` (scripts, Dockerfiles, workflows) | 235 | about 4,170 |
 
-In all 610 PRs, two added lines pipe a download anywhere: `curl … | jq` in a cli/cli script, which the rule left alone, and a string in a Homebrew Ruby test, which it doesn't read. No PR added a lifecycle script. The build-hook rule is proven on planted cases only.
+In all 610 PRs, two added lines pipe a download anywhere: `curl … | jq` in a cli/cli script, which the rule left alone, and a string in a Homebrew Ruby test, which it doesn't read. No PR added a lifecycle script. The build-hook rule is proven on planted cases only. The first version didn't read composite actions, so they aren't counted in the table, nor were commands broken over lines joined.
 
 The PRs other than the Python ones were read from their diffs alone, without their files' full text, which `planted.py checks` would fetch. For these rules that changes only two things: a lifecycle key outside `scripts` in `package.json` is told apart only with the full text, and a file moved into the rules' scope is read whole only with it. Neither occurs in these PRs.
 
 ## The projects' files read whole
 
-Merged PRs add little install-time code, so the rules also read every file they look at in the 43 projects of these lists, at their default branch on 2026-12-11, as if a PR had just added every line ([read-whole.csv](read-whole.csv), with each project's commit; [read-whole.json](read-whole.json)): 5,697 files and 340,655 lines, of which 5,385 files are scripts, Dockerfiles and workflows, 301 are `package.json` and 11 are `setup.py` or `build.rs`. Each finding is marked right when what it says is true of the line, and wrong when it isn't.
+Merged PRs add little install-time code, so the rules also read every file they look at in the 43 projects of these lists, at their default branch on 2026-12-22, as if a PR had just added every line ([read-whole.csv](read-whole.csv), with each project's commit; [read-whole.json](read-whole.json)): 5,739 files and 343,846 lines, of which 5,427 files are scripts, Dockerfiles, workflows and composite actions, 301 are `package.json` and 11 are `setup.py` or `build.rs`. Each finding is marked right when what it says is true of the line, and wrong when it isn't.
 
 | Rule | Findings | Right | Wrong |
 | --- | --- | --- | --- |
@@ -45,10 +47,21 @@ Merged PRs add little install-time code, so the rules also read every file they 
 - **Right:** yarn's, uv's and rustup's installers piped into a shell in fastify's workflow, jinja's dev container and pydantic's docs build; acme.sh's Dockerfile falling back to its own installer from get.acme.sh; `git` run from the build scripts of cargo and nushell, to put the commit in the version; vite's `preinstall` (`npx only-allow pnpm`) and `postinstall` (`simple-git-hooks`), on its private monorepo root.
 - **Wrong:** all ten are nvm's, whose workflows test nvm's own `install.sh`: nine fetch it at `${NVM_INSTALL_VERSION}`, which the workflow sets to `github.sha`, the commit under test, and one at refs the workflow names. The line can't show that the URL is pinned. A URL that is pinned in the line itself, to a full commit hash on `raw.githubusercontent.com` or a `github.com/…/raw/` path, isn't flagged.
 
+The first version, run on 2026-12-11 and again on the clones of 2026-12-22, tells what the projects changed from what the rules did:
+
+| Rules | Clones of | Files | Lines | Findings |
+| --- | --- | --- | --- | --- |
+| first version | 2026-12-11 | 5,697 | 340,655 | 19 |
+| first version | 2026-12-22 | 5,720 | 342,838 | 19 |
+| as they are now | 2026-12-22 | 5,739 | 343,846 | 19 |
+
+The 19 findings are the same lines each time (cargo's moved down by one), so their marks stand; each was read again in its file. The 19 files the last row adds are composite actions, with nothing in them to report. So the wider patterns cost no false alarm here, and found nothing new either: a much looser search of the same files, for a download and anything that could run it in one command, turned up no download piped into a shell that the rules miss. The forms they were widened for are proven by the unit tests only.
+
 Reading the files whole first found 14. Two changes came from reading them, before the marks: a shell after an assignment (`curl … | METHOD=script bash`) was missed, and is now caught, and a URL pinned to a commit hash is now left alone. The five lines the first change added are nvm's, and are among the ten marked wrong.
 
 ## What this doesn't show
 
 - How often the rules catch code that's meant to do harm, beyond the eleven planted cases. Nothing here is malicious.
 - The build-hook rule on real PRs: none of the 610 adds a line to a `setup.py` or `build.rs`, and the projects have 11 such files.
+- A download saved to a file and run by a later command, unchecked, as dokku's Dockerfile does with nixpacks' installer. The rules read one command at a time and don't report it.
 - Whether a maintainer wants to hear about the true findings. Most of them are a project installing a well-known tool the way its documentation says to, which is the reason the rules are off unless a project turns them on.
