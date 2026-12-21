@@ -48,7 +48,12 @@ Or, with nothing to run on your machine: copy [examples/try-stratum.yml](example
 
 ## Quick start: the GitHub Action
 
-Copy [examples/stratum.yml](examples/stratum.yml) to `.github/workflows/stratum.yml`. That's all.
+1. Copy [examples/stratum.yml](examples/stratum.yml) to `.github/workflows/stratum.yml`.
+2. **On a public repo, allow its trigger.** Since 2 December 2026, GitHub [blocks `pull_request_target` on public repos](https://blog.github.com/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/) unless an Actions policy allows it, and without one the workflow fails to start on every PR. In the repo's **Settings → Actions → Policies**, create a policy:
+   - make it **Active**, and target the workflow file `.github/workflows/stratum.yml`;
+   - turn on **Restrict events** and tick every event the workflow uses: `pull_request_target`, `issue_comment`, `pull_request_review_comment`, `schedule` and `workflow_dispatch`, plus `workflow_run` if you uncomment it. The list is what's allowed, so an event you leave out is blocked: without `issue_comment`, the comment commands stop working.
+
+A private repo needs only the first step.
 
 That workflow runs `gpt-oss:20b` with Ollama on GitHub's own runner, so you need no server. On the [planted-bug benchmark](benchmark/README.md) it found 27 of 39 bugs, against 1 of 39 for `qwen2.5-coder:7b`, and 14 of 20 when the 20 cases kept back from tuning were run again ([Models](#models) has the numbers and the runs they come from). GitHub's free runners have no GPU, though, so a review takes a while: about 11.5 minutes a PR, plus a couple more to download the model. For a review about three times as fast that finds fewer bugs, see [a faster review](#a-faster-review). At 13.8 GB it's bigger than a repository's 10 GB Actions cache, so it's downloaded each run; Ollama itself goes into the cache on the first scheduled (or manual) run, and PR runs read it, since GitHub doesn't let them write caches. For the fastest run, set `ollama-model: qwen2.5-coder:7b`, which stays in the cache, though it finds far less. If your project has a machine with a GPU, run Ollama (or any OpenAI-compatible server) there instead. Then point `review.endpoint` in your policy file at it, and drop `ollama-model` from the workflow.
 
