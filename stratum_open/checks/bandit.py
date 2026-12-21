@@ -46,7 +46,9 @@ _LOW = {
     ("HIGH", "LOW"): "low", ("MEDIUM", "LOW"): "low",
     ("LOW", "HIGH"): "low", ("LOW", "MEDIUM"): "low", ("LOW", "LOW"): "low",
 }
-_CONFIDENCE = {"HIGH": 0.9, "MEDIUM": 0.6, "LOW": 0.4}
+# HIGH is no surer than `code/shell`, so where both find a line, `dedupe` keeps the check that ran first:
+# `code/shell`, the rule an earlier ignore or mute names.
+_CONFIDENCE = {"HIGH": 0.7, "MEDIUM": 0.6, "LOW": 0.4}
 # How Bandit spots a `# nosec` comment (bandit.core.manager.NOSEC_COMMENT).
 _NOSEC = re.compile(r"#\s*nosec")
 
