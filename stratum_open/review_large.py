@@ -32,8 +32,8 @@ from stratum_open.findings import Finding, severity_rank, slug
 from stratum_open.model import Reply, parse_json
 from stratum_open.policy import Policy
 from stratum_open.review import (
-    GUIDANCE_CHARS, MAX_DESCRIPTION_CHARS, OUTPUT_RESERVE_TOKENS, _NARRATION, _one_per_claim, _text, _to_finding, call_model, demention,
-    one_line, prompt_parts, read_reply, shown,
+    GUIDANCE_CHARS, MAX_DESCRIPTION_CHARS, OUTPUT_RESERVE_TOKENS, _kept, _one_per_claim, _text, call_model, demention, one_line,
+    prompt_parts, read_reply,
 )
 
 REVIEW_MODES = {
@@ -367,16 +367,10 @@ def _file_findings(file: FileDiff, datas: list[dict[str, Any]], policy: Policy, 
     severe copy kept. Findings about other files are dropped; each call saw
     only this one."""
     by_title: dict[str, Finding] = {}
-    for data in datas:
-        raw_findings = data.get("findings")
-        for raw in raw_findings if isinstance(raw_findings, list) else []:
-            finding = _to_finding(raw, {file.path: file})
-            if finding is None or _NARRATION.match(finding.title) or not shown(finding, policy):
-                result.dropped += 1
-                continue
-            key = slug(finding.title)
-            if key not in by_title or severity_rank(finding.severity) > severity_rank(by_title[key].severity):
-                by_title[key] = finding
+    for finding in (f for data in datas for f in _kept(data.get("findings"), {file.path: file}, policy, result)):
+        key = slug(finding.title)
+        if key not in by_title or severity_rank(finding.severity) > severity_rank(by_title[key].severity):
+            by_title[key] = finding
     return list(by_title.values())
 
 

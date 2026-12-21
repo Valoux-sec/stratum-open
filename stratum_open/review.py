@@ -420,8 +420,8 @@ def read_reply(reply: Reply, call: dict[str, Any], system: str, user: str, polic
     return data, whole
 
 
-def _kept(raw_findings: Any, by_path: dict[str, FileDiff], policy: Policy, result: ReviewResult) -> list[Finding]:
-    """One answer's findings that can be used; the rest are counted as dropped."""
+def _kept(raw_findings: Any, by_path: dict[str, FileDiff], policy: Policy, result: Any) -> list[Finding]:
+    """One answer's findings that can be used; the rest are counted in `result.dropped`."""
     kept = []
     for raw in raw_findings if isinstance(raw_findings, list) else []:
         finding = _to_finding(raw, by_path)
