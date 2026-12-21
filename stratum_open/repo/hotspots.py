@@ -34,9 +34,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Iterable
 
+from stratum_open.repo.graph import MAX_BYTES
 from stratum_open.repo.history import Commit, recent_commits
 
-MAX_BYTES = 1_000_000
 MIN_CHURN = 2
 MIN_FIXES = 2  # reverts and hotfixes that make a file a hotspot on their own
 MINIFIED_LINE_CHARS = 200  # average non-blank line length past which a file is minified
