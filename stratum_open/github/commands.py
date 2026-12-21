@@ -303,10 +303,9 @@ def _record_ignore(gh, number: int, bot: str, *, fingerprint: str | None, rule: 
     """Adds a fingerprint or a rule to the summary's ignored state, until a
     read shows it there (or IGNORE_ATTEMPTS writes)."""
     for _ in range(IGNORE_ATTEMPTS):
-        existing = publish.find_summary(gh.issue_comments(number), bot)
+        existing, state = publish.current_state(gh.issue_comments(number), bot)
         if existing is None:
             return
-        state = publish.State.decode(existing["body"])
         if (fingerprint is None or fingerprint in state.ignored) and (rule is None or rule in state.ignored_rules):
             return
         if fingerprint is not None and fingerprint not in state.ignored:
@@ -322,8 +321,7 @@ def _finding(ctx: Context, number: int, fp: str) -> tuple[dict | None, dict] | N
     keeps it (or None), and the inline comment Stratum started its thread with
     (or {}). None when neither has it."""
     gh = ctx.gh
-    existing = publish.find_summary(gh.issue_comments(number), ctx.bot)
-    state = publish.State.decode(existing["body"]) if existing else publish.State()
+    _, state = publish.current_state(gh.issue_comments(number), ctx.bot)
     finding = next((f for f in state.findings if f.get("fingerprint") == fp), None)
     root = next((c for c in gh.review_comments(number) if not c.get("in_reply_to_id") and _fingerprint(c, ctx.bot) == fp), {})
     return None if finding is None and not root else (finding, root)
@@ -341,8 +339,7 @@ def _explain(ctx: Context, number: int, *, thread_root: int | None = None, fp: s
     if thread_root is not None:
         root = gh.review_comment(thread_root) or {}
         fp = _fingerprint(root, ctx.bot)
-        existing = publish.find_summary(gh.issue_comments(number), ctx.bot)
-        state = publish.State.decode(existing["body"]) if existing else publish.State()
+        _, state = publish.current_state(gh.issue_comments(number), ctx.bot)
         finding = next((f for f in state.findings if f.get("fingerprint") == fp), None)
     else:
         finding, root = _finding(ctx, number, fp or "") or (None, {})
@@ -441,8 +438,7 @@ def _ask_prompt(ctx: Context, number: int, question: str, thread_root: int | Non
     gh = ctx.gh
     pull = gh.pull(number)
     head = (pull.get("head") or {}).get("sha") or ""
-    existing = publish.find_summary(gh.issue_comments(number), ctx.bot)
-    state = publish.State.decode(existing["body"]) if existing else publish.State()
+    _, state = publish.current_state(gh.issue_comments(number), ctx.bot)
     parts = [
         f"Question:\n<question>\n{_TAG.sub('', question)}\n</question>",
         f"PR title: {str(pull.get('title') or '')[:300]}\nPR description:\n{str(pull.get('body') or '').strip()[:2000] or '(none)'}",
@@ -506,8 +502,7 @@ def _fingerprint(comment: dict, bot: str) -> str | None:
 
 
 def _triage_text(ctx: Context, number: int) -> str:
-    existing = publish.find_summary(ctx.gh.issue_comments(number), ctx.bot)
-    found = publish.State.decode(existing["body"]).triage if existing else {}
+    found = publish.current_state(ctx.gh.issue_comments(number), ctx.bot)[1].triage
     if not found:
         return "Stratum hasn't sorted this PR yet."
     label = getattr(ctx.policy.triage.labels, found.get("key", "ready"), found.get("key"))

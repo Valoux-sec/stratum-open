@@ -51,6 +51,14 @@ def test_the_quoted_code_decides_the_line_not_the_number():
     assert result.complete and result.ran
 
 
+@pytest.mark.parametrize("line", ["²", "7" * 5000])
+def test_a_line_number_python_cant_read_doesnt_lose_the_review(line):
+    data = json.loads(answer())
+    data["findings"][0].update(line=line, end_line=line)
+    [finding] = run(FakeModel(json.dumps(data))).findings
+    assert finding.line_start == 5  # by its quoted code
+
+
 def test_a_replacement_the_model_left_unindented_gets_the_lines_indentation():
     data = json.loads(answer())
     data["findings"][0]["replacement"] = 'cur = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,))'

@@ -158,6 +158,18 @@ def test_findings_are_placed_by_the_quoted_code_and_filtered():
     assert result.dropped == 3  # another file's, a narration and a low one
 
 
+def test_a_title_repeated_across_passes_keeps_the_placed_copy_and_names_the_other_lines():
+    # As in the chunked review: another line with the same problem isn't lost, nor the inline comment to a copy with no line.
+    path, code = "app/auth/session.py", '    return jwt.decode(token, options={"verify_signature": False})'
+    model = FakeModel(
+        file_answer([finding(path, "code the model paraphrased", line=None)]),
+        file_answer([finding(path, code), finding(path, "def check(token):", line=2, severity="medium")]),
+    )
+    [kept] = run(model, "  file_reviews: 1\n  lens_files: 1\n  mode: performance\n").findings
+    assert (kept.line_start, kept.severity) == (3, "high")
+    assert kept.detail == "Any token is accepted, so anyone can pass as any user. The same applies to line 2."
+
+
 def test_a_failed_call_and_a_model_that_raises():
     class Raising:
         name = "boom"

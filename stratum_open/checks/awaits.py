@@ -24,7 +24,7 @@ import ast
 import re
 
 from stratum_open.checks.common import extension
-from stratum_open.diff import FileDiff
+from stratum_open.diff import FileDiff, Hunk
 from stratum_open.findings import Finding
 
 RULE = "code/missing-await"
@@ -40,15 +40,16 @@ def check(files: list[FileDiff], contents: dict[str, str] | None = None) -> list
         added = {number for number, _ in file.added()}
         if not added:
             continue
-        # Each removed await, with a new-file line from its hunk to place it in a class.
-        removed = [(_anchor(hunk), m.group(1)) for hunk in file.hunks for line in hunk.lines
-                   if line.kind == "-" for m in _AWAITED.finditer(line.text)]
+        # The names each hunk's removed lines awaited.
+        removed = [(hunk, {m.group(1) for line in hunk.lines if line.kind == "-" for m in _AWAITED.finditer(line.text)})
+                   for hunk in file.hunks]
         text = (contents or {}).get(file.path)
         tree = _parse(text) if text is not None else None
         if tree is not None:
-            hits = _from_tree(tree, added, removed)
+            # Each with a new-file line from its hunk, to place it in a class.
+            hits = _from_tree(tree, added, [(_anchor(hunk), name) for hunk, names in removed for name in names])
         else:
-            hits = _from_lines(file, added)
+            hits = _from_lines(removed, added)
         findings.extend(_finding(file.path, number, name) for number, name in sorted(set(hits)))
     return findings
 
@@ -158,15 +159,14 @@ def _in_async(func: ast.AsyncFunctionDef, added: set[int], awaited: set[str]) ->
     return hits
 
 
-def _from_lines(file: FileDiff, added: set[int]) -> list[tuple[int, str]]:
+def _from_lines(removed: list[tuple[Hunk, set[str]]], added: set[int]) -> list[tuple[int, str]]:
     """No full text, so only the plainest case: in a hunk that shows it's
     inside an `async def`, an added line whose whole statement is a call
     (`f(...)`, `x = f(...)`, `return f(...)`) that a removed line of the
     same hunk awaited. A call nested in another (`create_task(f())`) or in a
     collection can't be told apart from one handed on, so it's left alone."""
     hits = []
-    for hunk in file.hunks:
-        awaited = {m.group(1) for line in hunk.lines if line.kind == "-" for m in _AWAITED.finditer(line.text)}
+    for hunk, awaited in removed:
         if not awaited:
             continue
         in_async = "async def" in hunk.header

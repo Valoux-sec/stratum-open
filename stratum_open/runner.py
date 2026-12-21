@@ -113,15 +113,17 @@ def skip_reason(pull: dict, action: str | None, policy: Policy) -> str | None:
     # GitHub treats label names as case-insensitive, and a repo can't hold both
     # `wip` and `WIP`, so the policy's spelling shouldn't have to match the PR's.
     wanted = {name.lower() for name in rules.skip_labels}
-    labels = sorted(
-        name for name in {label.get("name", "") for label in pull.get("labels", [])} if name.lower() in wanted
-    )
+    labels = sorted(name for name in label_names(pull) if name.lower() in wanted)
     if labels:
         return f"The PR has the label {labels[0]!r} (review.skip_labels)."
     branch = (pull.get("head") or {}).get("ref", "")
     if branch and matches_any(branch, rules.skip_branches):
         return f"PRs from {branch} aren't reviewed (review.skip_branches)."
     return None
+
+
+def label_names(pull: dict) -> list[str]:
+    return [label.get("name", "") for label in pull.get("labels") or [] if isinstance(label, dict)]
 
 
 def from_fork(pull: dict, repo: str) -> bool:
@@ -196,8 +198,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
     said_of = hashlib.sha256(judged.encode()).hexdigest()[:16]
     paths = [f.path for f in files]
     comments = gh.issue_comments(number)
-    existing = publish.find_summary(comments, ctx.bot)
-    state = publish.State.decode(existing["body"]) if existing else publish.State()
+    existing, state = publish.current_state(comments, ctx.bot)
     early = publish.Early.decode(existing["body"], head) if existing else None  # `review.early_checks` posted the checks first
     problems: list[str] = []
 
@@ -358,9 +359,8 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
     if complete != engine.complete:
         conclusion = default_conclusion(findings, complete, policy, score)
     if post:
-        latest = publish.find_summary(gh.issue_comments(number), ctx.bot)
+        latest, fresh = publish.current_state(gh.issue_comments(number), ctx.bot)
         if latest is not None:
-            fresh = publish.State.decode(latest["body"])
             added = [fp for fp in fresh.ignored if fp not in state.ignored]
             added_rules = [rule for rule in fresh.ignored_rules if rule not in state.ignored_rules]
             state.ignored, state.ignored_rules = state.ignored + added, state.ignored_rules + added_rules
@@ -480,7 +480,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
         ctx.log(f"couldn't publish the check run: {exc}")
 
     if policy.triage.enabled and not facts.draft:
-        labels = [label.get("name", "") for label in pull.get("labels") or [] if isinstance(label, dict)]
+        labels = label_names(pull)
         if agent is not None and policy.triage.agent_prs.label:
             try:
                 publish.apply_agent_label(gh, number, policy, agent.likely, agent.commits_read, labels)
@@ -532,8 +532,7 @@ def post_early(ctx: Context, number: int) -> Outcome:
         return Outcome(number, "skipped", note="the PR isn't open")
     head = pull["head"]["sha"]
     files = parse_diff(gh.pull_diff(number))
-    existing = publish.find_summary(gh.issue_comments(number), ctx.bot)
-    state = publish.State.decode(existing["body"]) if existing else publish.State()
+    existing, state = publish.current_state(gh.issue_comments(number), ctx.bot)
     if state.head == head and not state.unread:  # a re-run: the summary is this commit's full review already
         return Outcome(number, "skipped", note="this commit has been reviewed")
     muted = sorted(ctx.storage.muted_rules(gh.repo)) if ctx.feedback else []

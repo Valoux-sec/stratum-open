@@ -1630,6 +1630,8 @@ def test_the_left_out_notice_stays_inside_its_budget():
         ("review:\n  skip_labels: [WIP]\n", {"labels": [{"name": "wip"}]}, "opened", "the label 'wip'"),
         # `Docs` sorts first, so the message naming `WIP` is what proves the other label was filtered out.
         ("review:\n  skip_labels: [wip]\n", {"labels": [{"name": "Docs"}, {"name": "WIP"}]}, "opened", "the label 'WIP'"),
+        ("review:\n  skip_labels: [wip]\n", {"labels": ["docs", None, {"name": "wip"}]}, "opened", "the label 'wip'"),  # passed over, as when labelling
+        ("review:\n  skip_labels: [wip]\n", {"labels": None}, "opened", None),
         ("review:\n  skip_branches: ['release/**']\n", {"head": {"ref": "release/1.2"}}, "opened", "PRs from release/1.2"),
     ],
 )

@@ -19,6 +19,8 @@ import re
 from dataclasses import dataclass
 from typing import Iterable
 
+from stratum_open.policy import glob_regex
+
 LOCATIONS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 MAX_BYTES = 3 * 1024 * 1024  # GitHub ignores a larger CODEOWNERS
 MAX_GROUPS = 3  # owner groups named in the note
@@ -92,23 +94,6 @@ def _compile(pattern: str) -> re.Pattern:
     folder = pattern.endswith("/")
     body = pattern.strip("/")
     direct = not folder and body.endswith("/*") and not body.endswith("/**")  # src/*/ names folders, so it covers their contents
-    out, i = [], 0
-    while i < len(body):
-        if body.startswith("**/", i):
-            out.append("(?:.*/)?")
-            i += 3
-        elif body.startswith("**", i):
-            out.append(".*")
-            i += 2
-        elif body[i] == "*":
-            out.append("[^/]*")
-            i += 1
-        elif body[i] == "?":
-            out.append("[^/]")
-            i += 1
-        else:
-            out.append(re.escape(body[i]))
-            i += 1
     prefix = "" if anchored else "(?:.*/)?"
     suffix = "" if direct else "/.*" if folder else "(?:/.*)?"
-    return re.compile(f"^{prefix}{''.join(out)}{suffix}$")
+    return re.compile(f"^{prefix}{glob_regex(body)}{suffix}$")

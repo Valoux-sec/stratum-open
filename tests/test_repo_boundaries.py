@@ -299,6 +299,19 @@ def test_a_local_review_reads_the_baseline_at_its_base(tmp_path):
     assert boundary_findings([diff], warn, repo.path) == []  # the working tree already has the change, so it looks old
 
 
+def test_a_commit_and_its_checkout_list_the_same_files_past_the_limit(tmp_path, monkeypatch):
+    from test_repo_history import Repo
+
+    from stratum_open.repo import boundaries, graph
+
+    repo = Repo(tmp_path)
+    repo.commit(dict.fromkeys(["a.py", "a/b.py", "a/c/d.py", "a/z.ts", "b.js", "vendor/v.py", ".x/y.py", "README.md"], ""), day=1)
+    for limit in range(1, 7):
+        monkeypatch.setattr(graph, "MAX_FILES", limit)
+        monkeypatch.setattr(boundaries, "MAX_FILES", limit)
+        assert boundaries._code_files_at(repo.path, "HEAD") == graph.code_files(repo.path), limit
+
+
 def test_no_baseline_when_git_cannot_list_the_ref(tmp_path):
     from test_repo_history import Repo
 
