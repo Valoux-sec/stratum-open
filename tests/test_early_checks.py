@@ -93,7 +93,7 @@ def test_the_early_post_of_a_push_keeps_the_last_verdict_and_doesnt_show_it():
     gh = GitHub(diff=CLEAN)
     review_pull(context(gh, FakeModel(NO)), 7)
     kept = publish.state_text(gh.issue_comments_[7][0]["body"])
-    gh.move_head(7, "b" * 40)
+    gh.move_head(7, "b" * 40, CLEAN.replace("int(x)", "float(x)"))
     post_early(context(gh, FakeModel()), 7)
     body = gh.issue_comments_[7][0]["body"]
     assert publish.state_text(body) == kept and publish.State.decode(body).matches_description == "no"

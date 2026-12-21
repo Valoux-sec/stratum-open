@@ -8,6 +8,7 @@ from).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from dataclasses import dataclass, field, replace
@@ -188,7 +189,9 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
     head = pull["head"]["sha"]
     if at and head != at:
         return Outcome(number, "superseded", note="a newer commit arrived", head=head)
-    files = parse_diff(gh.pull_diff(number))
+    diff = gh.pull_diff(number)
+    files = parse_diff(diff)
+    said_of = hashlib.sha256(json.dumps([pull.get("title"), pull.get("body"), diff]).encode()).hexdigest()[:16]
     paths = [f.path for f in files]
     comments = gh.issue_comments(number)
     existing = publish.find_summary(comments, ctx.bot)
@@ -358,18 +361,20 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
                 score = max(0, min(100, risk_score(findings)))
                 conclusion = default_conclusion(findings, complete, policy, score)
             existing = latest  # edit the summary that's there now, never post a second one
-    # What the model says of the PR as a whole. At a head it has read, this run sent it nothing, or
-    # only the files it couldn't read there, so what it said of that head stands, unless it now says
-    # worse (as between the calls of one review). A full review's answer replaces it.
-    kept = state if state.head == head else publish.State()
+    # What the model says of the PR as a whole. While the title, description and diff are the same, what
+    # it said of them stands. A run that reads only the files it couldn't read before replaces it with
+    # something worse, never better (as between the calls of one review); one that reads them all replaces it.
+    kept = state if state.said_of == said_of else publish.State()
     model_summary = large.summary if large and large.synthesized else result.summary if result and result.ran else ""
-    model_summary = (model_summary or kept.model_summary) if full else (kept.model_summary or model_summary)
+    model_summary = (model_summary or kept.model_summary) if not incremental else (kept.model_summary or model_summary)
     matches, mismatch = (result.matches_description, result.mismatch) if result else ("", "")
-    if not _worse(matches, "" if full else kept.matches_description):
+    if not _worse(matches, kept.matches_description if incremental else ""):
         matches, mismatch = kept.matches_description, kept.mismatch
     sorted_pr = triage(
         facts, findings, policy, matches_description=matches, mismatch=mismatch,
-        record=record, agent=agent, description_unknown=ctx.model is not None and not matches,
+        record=record, agent=agent,
+        # Not when no file can be sent to the model: no verdict is coming, then.
+        description_unknown=ctx.model is not None and not matches and any(sendable(f, policy.ignored) for f in files),
     )
 
     coverage = _large_coverage(large) + _coverage(result, incremental, changed - retried if changed is not None else None, state.head, files,
@@ -402,13 +407,12 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
     # (Whatever failed this time was either changed since the old head or
     # already in its `unread`; anything else was read at the old head.)
     keep_head = len(json.dumps(unread)) + len(json.dumps(unread_tries)) > MAX_UNREAD_BYTES
-    said = state if keep_head and state.head != head else summary  # what the model said of the commit the state names
     new_state = publish.State(
         head=state.head if keep_head else head,
         unread=state.unread if keep_head else unread,
         tries=state.tries if keep_head else unread_tries,
         findings=[publish.state_finding(f, snippet_of(f, files)) for f in findings if f.source == "model"],
-        model_summary=said.model_summary, matches_description=said.matches_description, mismatch=said.mismatch,
+        said_of=said_of, model_summary=model_summary, matches_description=matches, mismatch=mismatch,
         ignored=state.ignored, ignored_rules=state.ignored_rules,
         triage={**(state.triage if held else sorted_pr.as_dict()), "additions": facts.additions, "deletions": facts.deletions},
     )

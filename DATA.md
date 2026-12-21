@@ -17,11 +17,12 @@ test fails when a stored field isn't listed here.
 **The Action keeps its memory on GitHub.** Stratum's summary comment on each PR
 carries a hidden copy of the last review's findings (title, detail, file,
 lines, the code they're on), of what the model said about the PR as a whole
-(its summary, whether the change matches its description, and if not, why),
+(its summary, whether the change matches its description, and if not, why, with
+a hash of the title, description and diff it said it about),
 of what a maintainer ignored, and of the paths of any files the model hasn't
 read yet, each with how many reviews of the commit got no usable answer for
 it. That's how the next push reviews only what changed, plus those files, how
-sorting the same commit again keeps the model's verdict, and how a file that
+sorting an unchanged PR again keeps the model's verdict, and how a file that
 never gets a usable answer stops being sent again on the same commit.
 With `review.early_checks`, while the model runs it also holds the commit, the
 check run's ID and the fingerprints of the comments the checks posted first,

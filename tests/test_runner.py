@@ -11,6 +11,7 @@ from fakes import FakeGitHub, FakeModel
 from stratum_open.github import publish
 from stratum_open.github.commands import handle, parse
 from stratum_open.model import Reply
+from stratum_open.platform import CI
 from stratum_open.policy import parse_policy
 from stratum_open.runner import Context, review_pull
 from stratum_open.storage import SQLiteStorage
@@ -895,7 +896,7 @@ SAID_YES = (["triage: ready"], ["**What this PR does:** Converts the input."], (
 SAID_NOTHING = (["triage: ready"], [], ("", "", ""))
 
 
-def test_a_run_with_no_model_call_keeps_what_the_model_said_of_the_commit():
+def test_a_run_with_no_model_call_keeps_what_the_model_said_of_the_pr():
     gh = FakeGitHub(diff=CLEAN, permissions={"mona": "write"})
     model = FakeModel(NO)
     ctx = context(gh, model)
@@ -907,27 +908,60 @@ def test_a_run_with_no_model_call_keeps_what_the_model_said_of_the_commit():
     outcome = review_pull(ctx, 7, at="a" * 40)  # CI finished
     assert said(gh) == SAID_NO and "it converts x, not the output" in outcome.triage.reasons[0]
     assert len(model.prompts) == 1
-    # With the model turned off since, what it said of this commit stands, as its findings do.
+    # With the model turned off since, what it said stands, as its findings do.
     review_pull(context(gh, None, parse_policy("review:\n  endpoint: off\ntriage:\n  enabled: true\n")), 7)
     assert said(gh) == SAID_NO
 
 
-def test_a_new_commit_never_gets_what_the_model_said_of_the_last_one():
+def test_a_new_diff_never_gets_what_the_model_said_of_the_last_one():
     gh = FakeGitHub(diff=CLEAN)
     review_pull(context(gh, FakeModel(NO)), 7)
     gh.compare[("a" * 40, "b" * 40)] = ["app/util.py"]
-    gh.move_head(7, "b" * 40)
+    gh.move_head(7, "b" * 40, CLEAN.replace("int(x)", "float(x)"))
     review_pull(context(gh, FakeModel()), 7, retry=False)  # an ignore before the push's review
     assert said(gh) == SAID_NOTHING
     review_pull(context(gh, FakeModel(DOWN_REPLY)), 7)
     assert said(gh) == SAID_NOTHING
     review_pull(context(gh, FakeModel(YES)), 7)
     assert said(gh) == SAID_YES
-    # A push that changes none of the PR's files isn't sent to the model, and may still have dropped one from the PR.
+    # "Update branch": a new commit with the same diff, which isn't sent to the model.
     gh.compare[("b" * 40, "c" * 40)] = []
     gh.move_head(7, "c" * 40)
     review_pull(context(gh, FakeModel()), 7)
+    assert said(gh) == SAID_YES
+
+
+@pytest.mark.parametrize("key", ["title", "body"])
+def test_a_fixed_title_or_description_clears_what_the_model_said_of_the_old_one(key):
+    gh = FakeGitHub(diff=CLEAN)
+    review_pull(context(gh, FakeModel(NO)), 7)
+    gh.pulls[7][key] = "Convert the input to an int"
+    review_pull(context(gh, FakeModel()), 7, at="a" * 40)  # CI finished: the model isn't asked again
     assert said(gh) == SAID_NOTHING
+
+
+def test_a_no_about_the_old_description_doesnt_outlast_a_yes_about_the_new_one():
+    gh = FakeGitHub(diff=two_files())
+    review_pull(context(gh, FakeModel(NO, DOWN), policy=SPLIT), 7)
+    gh.pulls[7]["body"] = "Convert the input to an int"
+    review_pull(context(gh, FakeModel(YES), policy=SPLIT), 7)  # only the file it couldn't read
+    assert said(gh)[2] == ("Converts the input.", "yes", "")
+
+
+def test_a_new_base_clears_what_the_model_said_of_the_old_diff():
+    gh = FakeGitHub(diff=two_files())
+    review_pull(context(gh, FakeModel(NO, YES), policy=SPLIT), 7)
+    assert said(gh)[2][1] == "no"
+    gh.move_head(7, "a" * 40, CLEAN)  # the same commit, against another branch
+    review_pull(context(gh, FakeModel(), policy=SPLIT), 7, at="a" * 40)
+    assert said(gh)[2] == ("", "", "")
+
+
+def test_a_pr_the_model_can_never_read_has_no_verdict_to_wait_for():
+    gh = FakeGitHub(diff="diff --git a/logo.png b/logo.png\nindex 1111111..2222222 100644\nBinary files a/logo.png and b/logo.png differ\n",
+                    linked=[], ci=CI.NONE)
+    policy = parse_policy("triage:\n  enabled: true\n  ready_min_evidence: 1\n")
+    assert review_pull(context(gh, FakeModel(), policy), 7).triage.key == review_pull(context(gh, None, policy), 7).triage.key == "low_effort"
 
 
 def test_a_full_review_replaces_what_the_model_said_only_when_it_answers():
@@ -952,8 +986,8 @@ def test_a_file_read_later_on_the_same_commit_counts_as_part_of_the_same_review(
     assert len(model.prompts) == 1 and said(gh)[2] == (f"Says {first}.", verdict, f"why {verdict}")
 
 
-def test_what_the_model_said_stays_with_the_commit_the_state_names(monkeypatch):
-    # Too many unread files to list: the state keeps the old head, and what the model said of that one.
+def test_what_the_model_said_is_kept_when_the_unread_files_are_too_many_to_list(monkeypatch):
+    # The state then keeps the old head, but what the model said is about the PR as it is now.
     gh = FakeGitHub(diff=two_files())
     review_pull(context(gh, FakeModel(YES, YES), policy=SPLIT), 7)
     gh.compare[("a" * 40, "b" * 40)] = ["app/alpha.py", "app/beta.py"]
@@ -962,7 +996,7 @@ def test_what_the_model_said_stays_with_the_commit_the_state_names(monkeypatch):
     outcome = review_pull(context(gh, FakeModel(NO, DOWN), policy=SPLIT), 7)
     assert outcome.triage.key == "needs_work"
     state = publish.State.decode(gh.issue_comments_[7][0]["body"])
-    assert (state.head, state.matches_description) == ("a" * 40, "yes")
+    assert (state.head, state.matches_description) == ("a" * 40, "no")
 
 
 def test_a_summary_from_before_the_verdict_was_kept_has_none():
