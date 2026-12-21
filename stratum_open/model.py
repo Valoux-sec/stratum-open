@@ -24,7 +24,7 @@ from stratum_open.util import redact, retry_after
 
 RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
 # A server refusing the request itself (too big for its context, say): sending the same input again gets the same.
-REFUSED_STATUSES = {400, 413}
+REFUSED_STATUSES = {400, 413, 422}
 _FENCE_ANYWHERE = re.compile(r"```[a-zA-Z]*[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL)
 _TRAILING_COMMA = re.compile(r",\s*([}\]])")
 

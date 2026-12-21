@@ -88,6 +88,14 @@ def test_an_openai_server_that_refuses_chat_template_kwargs_is_asked_again_witho
     assert "response_format" in session.bodies[-1]  # only the refused field goes
 
 
+@pytest.mark.parametrize("status", [400, 422])
+def test_a_request_refused_whatever_its_fields_is_likely_to_be_refused_again(status):
+    session = Recorder(OPENAI_REPLY, refuse={"messages"}, status=status)  # too big for its context, say
+    reply = Model("https://api.example.com/v1", "m", session=session, reasoning="off").complete("s", "u")
+    assert not reply.ok and reply.repeats
+    assert len(session.bodies) == 3  # once with each optional field, once with neither
+
+
 def test_the_policy_sets_it_on_the_model():
     model = Model("http://localhost:11434/v1", "gpt-oss:20b", session=Recorder(OLLAMA_REPLY))
     effective_policy(parse_policy("review:\n  profile: small\n  reasoning: low\n"), model)
