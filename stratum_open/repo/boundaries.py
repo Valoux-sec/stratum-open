@@ -293,7 +293,8 @@ def _code_files_at(repo_dir: str, ref: str) -> list[str]:
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         return []
     found = []
-    for path in sorted(filter(None, out.split("\0"))):
+    # In the order `os.walk` reads them, a folder's files before its subfolders', to stop at the same MAX_FILES.
+    for path in sorted(filter(None, out.split("\0")), key=lambda p: [(i < p.count("/"), part) for i, part in enumerate(p.split("/"))]):
         folders = path.split("/")[:-1]
         if path.endswith(PY_EXTENSIONS + JS_EXTENSIONS) and not any(f in SKIP_DIRS or f.startswith(".") for f in folders):
             found.append(path)
