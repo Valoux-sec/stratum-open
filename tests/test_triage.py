@@ -95,6 +95,22 @@ def test_ready_can_ask_for_evidence():
     assert triage(unknown_ci, [], off).key == "ready"
 
 
+def test_ready_min_evidence_never_counts_what_isnt_known_against_a_pr():
+    three = parse_policy("triage:\n  ready_min_evidence: 3\n")
+    for ci in (CI.PENDING, None):  # a linked issue and tests; CI could make three
+        assert triage(facts(ci=ci), [], three).key == "ready"
+    assert triage(facts(ci=CI.NONE), [], three).key == "low_effort"  # no CI at all is known: two of three
+    assert triage(facts(linked_issues=None), [], three).key == "ready"
+    untested = facts(paths=["src/dates.py"])  # CI passes and a linked issue; the model's verdict could make three
+    assert triage(untested, [], three, description_unknown=True).key == "ready"
+    assert triage(untested, [], three).key == "low_effort"
+    assert triage(untested, [], three, matches_description="partly").key == "low_effort"
+    # What isn't known only makes up the shortfall: two of them don't make up three.
+    unread = triage(facts(paths=["src/dates.py"], linked_issues=None, ci=CI.PENDING), [], three)
+    assert unread.key == "low_effort"
+    assert unread.reasons[-1] == "Nothing in its favour, and this project's `ready` needs 3 (`triage.ready_min_evidence`)."
+
+
 def test_required_issue():
     policy = parse_policy("triage:\n  require_linked_issue: true\n")
     assert triage(facts(linked_issues=[]), [], policy).reasons == ["No linked issue, and this project asks for one."]

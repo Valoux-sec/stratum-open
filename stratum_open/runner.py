@@ -361,7 +361,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
     sorted_pr = triage(
         facts, findings, policy,
         matches_description=result.matches_description if result else "", mismatch=result.mismatch if result else "",
-        record=record, agent=agent,
+        record=record, agent=agent, description_unknown=ctx.model is not None and not (result and result.matches_description),
     )
 
     coverage = _large_coverage(large) + _coverage(result, incremental, changed - retried if changed is not None else None, state.head, files,
