@@ -152,9 +152,10 @@ class GitHub:
         """The newest `limit` open PRs, drafts included, newest first as
         `/pulls` lists them, each with its "comments" in `issue_comments`'
         shape. A PR has only what the triage queue reads: "number", "title",
-        "draft", "user" and "linked_issues", the issues it closes. One GraphQL query per 50 PRs, and one more for
-        each further 100 comments on a PR with more than 100: 1 point of
-        GitHub's GraphQL rate limit each, and no REST calls.
+        "draft", "user" and "linked_issues", the issues of this repository it
+        closes. One GraphQL query per 50 PRs, and one more for each further
+        100 comments on a PR with more than 100: 1 point of GitHub's GraphQL
+        rate limit each, and no REST calls.
 
         GitHub gives up on a query after 10 seconds, and 50 PRs with long
         comment threads can take longer. So a page it gives up on is asked
@@ -169,7 +170,7 @@ class GitHub:
                     "query($owner:String!,$name:String!,$first:Int!,$cursor:String){repository(owner:$owner,name:$name)"
                     "{pullRequests(states:OPEN,first:$first,after:$cursor,orderBy:{field:CREATED_AT,direction:DESC})"
                     "{pageInfo{hasNextPage endCursor} nodes{number title isDraft author{login __typename}"
-                    "closingIssuesReferences(first:10){nodes{number}}"
+                    "closingIssuesReferences(first:10){nodes{number repository{nameWithOwner}}}"
                     "comments(first:100){" + _COMMENTS + "}}}}}",
                     owner=owner, name=name, first=min(sizes[0], limit - len(pulls)), cursor=cursor,
                 )
@@ -187,7 +188,7 @@ class GitHub:
                     author = node.get("author")
                     pulls.append({"number": node["number"], "title": node.get("title") or "", "draft": bool(node.get("isDraft")),
                                   "user": {"login": _login(author)} if author else None,
-                                  "linked_issues": _numbers(node.get("closingIssuesReferences")),
+                                  "linked_issues": _numbers(node.get("closingIssuesReferences"), self.repo),
                                   "comments": self._all_comments(node["number"], node.get("comments") or {})})
             info = page.get("pageInfo") or {}
             if not info.get("hasNextPage") or not info.get("endCursor"):
@@ -505,9 +506,17 @@ def _ci_verdict(runs: list[dict], states: list[str | None], held: Callable[[], b
     return CI.PASSED
 
 
-def _numbers(connection: dict | None) -> list[int]:
-    """The `number` of each node of a GraphQL connection, such as the issues a PR closes."""
-    return [node["number"] for node in (connection or {}).get("nodes") or [] if isinstance(node, dict) and isinstance(node.get("number"), int)]
+def _repository(node: dict) -> str:
+    """The `owner/name` of a GraphQL issue or PR, lowercase, as `repository { nameWithOwner }` gives it."""
+    return ((node.get("repository") or {}).get("nameWithOwner") or "").lower()
+
+
+def _numbers(connection: dict | None, repo: str | None = None) -> list[int]:
+    """The `number` of each node of a GraphQL connection, such as the issues
+    a PR closes. With `repo`, only that repository's: a number from another
+    one names something else here."""
+    return [node["number"] for node in (connection or {}).get("nodes") or [] if isinstance(node, dict) and isinstance(node.get("number"), int)
+            and (repo is None or _repository(node) == repo.lower())]
 
 
 def _login(author: dict | None) -> str:
