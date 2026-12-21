@@ -4,7 +4,7 @@ packages on each registry, which the look-alike check never flags.
 A new dependency one typo away from a popular package is flagged as a likely
 typosquat, unless it's a popular package itself. The hand-kept lists in
 popular.py are the names compared against; these files are the much longer
-lists of packages too widely used to be someone's typosquat (#50, A3). The
+lists of packages so widely used that one is rarely a typosquat (#50, A3). The
 look-alike check reads them; nothing here is compared against.
 
     python scripts/popular_packages.py
@@ -62,8 +62,9 @@ def main() -> int:
     OUT.mkdir(exist_ok=True)
     today = datetime.now(timezone.utc).date().isoformat()
     for registry, (names, source) in lists.items():
-        if len(names) < TOP[registry]:
-            sys.exit(f"{registry}: only {len(names)} names from {source}, fewer than the {TOP[registry]} kept; nothing written.")
+        found = len(set(names[: TOP[registry]]))  # crates.io's ranking can move between two pages, and repeat a name
+        if found < TOP[registry]:
+            sys.exit(f"{registry}: only {found} names from {source}, fewer than the {TOP[registry]} kept; nothing written.")
     for registry, (names, source) in lists.items():
         kept = sorted(set(names[: TOP[registry]]))
         header = [f"# The {TOP[registry]:,} most-downloaded packages on {registry}, from {source}, on {today}.",
