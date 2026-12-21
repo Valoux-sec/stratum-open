@@ -23,8 +23,7 @@ def update_queue(ctx: Context, *, post: bool = True, poster: str | None = None) 
     for pull in gh.open_pulls_with_comments(MAX_PULLS):
         if pull.get("draft"):
             continue
-        summary = publish.find_summary(pull["comments"], ctx.bot)
-        found = publish.State.decode(summary["body"]).triage if summary else {}
+        found = publish.current_state(pull["comments"], ctx.bot)[1].triage
         facts = PRFacts.from_pull(pull, [])
         facts.additions, facts.deletions = found.get("additions", 0), found.get("deletions", 0)
         result = None
