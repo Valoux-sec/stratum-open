@@ -299,4 +299,4 @@ after adding or marking a run, run `python benchmark/results_page.py`.
 Two folders hold nothing a scorer counts, so RESULTS.md lists them at the end. [2026-11-13-quiet](results/2026-11-13-quiet/summary.md) tries the patterns `review.quiet` uses
 on the findings the runs above left and people marked. They leave out 41 of the 215 marked wrong and none of the 220 marked right
 ([notes](results/2026-11-13-quiet/notes.md)). [2026-12-21-checks-only-actions-cpu](results/2026-12-21-checks-only-actions-cpu/summary.md)
-times a review with the model off on GitHub's free runner: a median of 20 seconds for the whole job on 19 open PRs, 4 of them the review itself.
+times a review with the model off on GitHub's free runner: a median of 20 seconds for the whole job and 4 for the review itself, on 19 open PRs.
