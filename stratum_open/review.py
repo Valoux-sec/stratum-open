@@ -29,6 +29,21 @@ MAX_FINDINGS_PER_FILE = 3
 MAX_DESCRIPTION_CHARS = 1500
 GUIDANCE_CHARS = 4000  # about 1,300 tokens of the team's own notes
 
+# How SYSTEM and the per-file passes' prompt go on after a finding's "file".
+FINDING_REST = """      "code": "The added line the problem is on, copied exactly from the diff, without its number and +.",
+      "line": 42,
+      "end_line": 42,
+      "severity": "low | medium | high | critical",
+      "category": "bug | security | performance | maintainability | tests | breaking-change",
+      "title": "A few words, e.g. Missing timeout",
+      "detail": "What is wrong and the situation where it fails.",
+      "fix": "What to change, in one sentence.",
+      "replacement": "Optional: the corrected code for exactly lines line..end_line, ready to paste. Leave empty unless it is a small local edit."
+    }}
+  ]
+}}
+Report at most {max_findings} findings. An empty findings list is the right answer when nothing concrete is wrong."""
+
 SYSTEM = """You review pull requests for an open-source project. Find concrete defects this PR introduces, on the exact lines they are on.
 
 Go through the added (+) lines hunk by hunk and check each against this list:
@@ -56,19 +71,7 @@ Answer with one JSON object and nothing else:
   "findings": [
     {{
       "file": "path/exactly/as/in/the/diff.py",
-      "code": "The added line the problem is on, copied exactly from the diff, without its number and +.",
-      "line": 42,
-      "end_line": 42,
-      "severity": "low | medium | high | critical",
-      "category": "bug | security | performance | maintainability | tests | breaking-change",
-      "title": "A few words, e.g. Missing timeout",
-      "detail": "What is wrong and the situation where it fails.",
-      "fix": "What to change, in one sentence.",
-      "replacement": "Optional: the corrected code for exactly lines line..end_line, ready to paste. Leave empty unless it is a small local edit."
-    }}
-  ]
-}}
-Report at most {max_findings} findings. An empty findings list is the right answer when nothing concrete is wrong."""
+""" + FINDING_REST
 
 USER = """Pull request: {title}
 Description:

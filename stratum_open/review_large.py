@@ -32,8 +32,8 @@ from stratum_open.findings import Finding, severity_rank
 from stratum_open.model import Reply, parse_json
 from stratum_open.policy import Policy
 from stratum_open.review import (
-    GUIDANCE_CHARS, MAX_DESCRIPTION_CHARS, OUTPUT_RESERVE_TOKENS, _kept, _one_per_claim, _one_per_title, _text, call_model,
-    demention, one_line, prompt_parts, read_reply, widened,
+    FINDING_REST, GUIDANCE_CHARS, MAX_DESCRIPTION_CHARS, OUTPUT_RESERVE_TOKENS, _kept, _one_per_claim, _one_per_title, _text,
+    call_model, demention, one_line, prompt_parts, read_reply, widened,
 )
 
 REVIEW_MODES = {
@@ -84,19 +84,7 @@ Answer with one JSON object and nothing else:
   "findings": [
     {{
       "file": "{path}",
-      "code": "The added line the problem is on, copied exactly from the diff, without its number and +.",
-      "line": 42,
-      "end_line": 42,
-      "severity": "low | medium | high | critical",
-      "category": "bug | security | performance | maintainability | tests | breaking-change",
-      "title": "A few words, e.g. Missing timeout",
-      "detail": "What is wrong and the situation where it fails.",
-      "fix": "What to change, in one sentence.",
-      "replacement": "Optional: the corrected code for exactly lines line..end_line, ready to paste. Leave empty unless it is a small local edit."
-    }}
-  ]
-}}
-Report at most {max_findings} findings. An empty findings list is the right answer when nothing concrete is wrong."""
+""" + FINDING_REST
 
 FILE_USER = """Pull request: {title}
 Description:
