@@ -490,28 +490,32 @@ _GLOB_CACHE: dict[str, re.Pattern] = {}
 
 
 def _glob(pattern: str) -> re.Pattern:
-    """`**` crosses folders, `*` and `?` stay inside one, like .gitignore."""
     compiled = _GLOB_CACHE.get(pattern)
     if compiled is None:
-        out, i, key = [], 0, pattern
-        pattern = pattern.lstrip("/")
-        if pattern.endswith("/"):  # a folder: everything in it
-            pattern += "**"
-        while i < len(pattern):
-            if pattern.startswith("**/", i):
-                out.append("(?:.*/)?")
-                i += 3
-            elif pattern.startswith("**", i):
-                out.append(".*")
-                i += 2
-            elif pattern[i] == "*":
-                out.append("[^/]*")
-                i += 1
-            elif pattern[i] == "?":
-                out.append("[^/]")
-                i += 1
-            else:
-                out.append(re.escape(pattern[i]))
-                i += 1
-        compiled = _GLOB_CACHE[key] = re.compile("".join(out))
+        body = pattern.lstrip("/")
+        if body.endswith("/"):  # a folder: everything in it
+            body += "**"
+        compiled = _GLOB_CACHE[pattern] = re.compile(glob_regex(body))
     return compiled
+
+
+def glob_regex(pattern: str) -> str:
+    """`**` crosses folders, `*` and `?` stay inside one, like .gitignore."""
+    out, i = [], 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return "".join(out)
