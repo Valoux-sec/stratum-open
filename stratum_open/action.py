@@ -207,8 +207,8 @@ def _unreviewed(ctx: Context, pull: dict) -> str | None:
     an outside PR's review for approval (an `environment`) still holds it,
     and a review that's still running isn't done twice. Only Stratum's own
     summary counts (`find_summary`)."""
-    summary = publish.find_summary(ctx.gh.issue_comments(pull["number"]), ctx.bot)
-    if summary is not None and publish.State.decode(summary["body"]).head == pull["head"]["sha"]:
+    _, state = publish.current_state(ctx.gh.issue_comments(pull["number"]), ctx.bot)
+    if state.head == pull["head"]["sha"]:
         return None
     return "Stratum hasn't reviewed this commit yet; that review reads the CI and sorts the PR."
 

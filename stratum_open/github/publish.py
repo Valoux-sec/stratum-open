@@ -160,6 +160,12 @@ def find_summary(comments: list[dict], bot: str) -> dict | None:
     return mine[-1] if mine else None
 
 
+def current_state(comments: list[dict], bot: str) -> tuple[dict | None, State]:
+    """`find_summary`, and the state in it: an empty one when there's none."""
+    summary = find_summary(comments, bot)
+    return summary, State.decode(summary["body"]) if summary else State()
+
+
 def _is_bot(comment: dict, bot: str) -> bool:
     return ((comment.get("user") or {}).get("login") or comment.get("author") or "").lower() == bot.lower()
 
