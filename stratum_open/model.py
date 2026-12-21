@@ -27,9 +27,9 @@ RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
 REFUSED_STATUSES = {400, 413}
 _FENCE_ANYWHERE = re.compile(r"```[a-zA-Z]*[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL)
 _TRAILING_COMMA = re.compile(r",\s*([}\]])")
-# The reasoning, where the server doesn't keep it apart from the answer. A chat template can put the opening
-# tag in the prompt (ZAYA's does), so the reply may only hold the closing one, on a line of its own.
-_THINKING = re.compile(r"\A\s*<think>.*?(?:</think>|\Z)|\A(?:.*?\n)?</think>[ \t]*(?:\n|\Z)", re.DOTALL)
+# The reasoning, where the server doesn't keep it apart from the answer. Only at the start: a lone `</think>`
+# further on is no reason to drop what's before it, which may be the answer.
+_THINKING = re.compile(r"\A\s*<think>.*?(?:</think>|\Z)", re.DOTALL)
 
 
 @dataclass

@@ -104,12 +104,12 @@ DRAFT = 'Maybe {"findings": [{"title": "A guess"}]}, or `if (x) { y() }`?'
 
 @pytest.mark.parametrize("content, text", [
     (f"<think>\n{DRAFT} No.\n</think>\n\n{ANSWER}", ANSWER),
-    (f"{DRAFT} No.\n</think>\n\n{ANSWER}", ANSWER),  # the template put the opening tag in the prompt
-    (f"</think>\n\n{ANSWER}", ANSWER),  # and the model skipped thinking
     (f"<think>\n{DRAFT} But", ""),  # cut off while thinking: the draft isn't the answer
     ("<think>\nThey ask about line 3.\n</think>\n\nThe loop skips the last item.", "The loop skips the last item."),
     ('{"findings": [{"title": "Cuts the reply at </think> twice"}]}', None),  # an answer about the tags stays whole
     ("It cuts the reply at `</think>`, so <think> is left.", None),
+    ("The model writes:\n```\n<think>\nhm\n</think>\n```\nand then the answer.", None),
+    (f'{ANSWER}\n</think>\n\n{{"findings": []}}', None),  # text a PR talks the model into adding can't replace its answer
 ])
 def test_reasoning_a_server_leaves_in_the_reply_is_dropped(content, text):
     session = Recorder({"choices": [{"message": {"content": content}}]})
