@@ -111,8 +111,7 @@ class Model:
                 context = next((int(v) for k, v in (data.get("model_info") or {}).items()
                                 if k.endswith(".context_length") and isinstance(v, (int, float))), None)
             else:
-                headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-                data = self.session.get(f"{self.endpoint}/models", headers=headers, timeout=10).json()
+                data = self.session.get(f"{self.endpoint}/models", headers=self._auth(), timeout=10).json()
                 entry = next((m for m in data.get("data", []) if isinstance(m, dict) and m.get("id") == self.name), {})
                 found = entry.get("context_length") or entry.get("context_window") or (entry.get("top_provider") or {}).get("context_length")
                 context = int(found) if isinstance(found, (int, float)) else None
@@ -120,6 +119,9 @@ class Model:
             pass
         self._info = ModelInfo(billions if billions is not None else size_from_name(self.name), context, local)
         return self._info
+
+    def _auth(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
 
     def _ollama_base(self) -> str | None:
         if self._ollama is False:
@@ -195,9 +197,7 @@ class Model:
         """One call with bounded retries. Everything a server can send that
         isn't a JSON object (an HTML error page with a 200, an empty body,
         `null`, a list) is a ModelError, never a traceback."""
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
+        headers = {"Content-Type": "application/json", **self._auth()}
         for attempt in range(self.retries + 1):
             response = self.session.post(url, json=body, headers=headers, timeout=self.timeout)
             if response.status_code in RETRY_STATUSES and attempt < self.retries:
