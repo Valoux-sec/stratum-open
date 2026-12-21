@@ -21,7 +21,7 @@ from stratum_open.findings import Finding, placeable, risk_score
 from stratum_open.github import feedback, publish
 from stratum_open.github.api import GitHub, GitHubError
 from stratum_open.model import Model
-from stratum_open.policy import Policy, load_policy, matches_any
+from stratum_open.policy import Policy, endpoint_off, load_policy, matches_any
 from stratum_open.profiles import model_settings_line
 from stratum_open.review import ReviewResult
 from stratum_open.review_large import LargeReview
@@ -109,7 +109,12 @@ def skip_reason(pull: dict, action: str | None, policy: Policy) -> str | None:
         return f"A PR by a bot ({login}), and review.skip_bots is on."
     if login.lower() in {name.lower() for name in rules.skip_authors}:
         return f"PRs by {login} aren't reviewed (review.skip_authors)."
-    labels = sorted({label.get("name", "") for label in pull.get("labels", [])} & set(rules.skip_labels))
+    # GitHub treats label names as case-insensitive, and a repo can't hold both
+    # `wip` and `WIP`, so the policy's spelling shouldn't have to match the PR's.
+    wanted = {name.lower() for name in rules.skip_labels}
+    labels = sorted(
+        name for name in {label.get("name", "") for label in pull.get("labels", [])} if name.lower() in wanted
+    )
     if labels:
         return f"The PR has the label {labels[0]!r} (review.skip_labels)."
     branch = (pull.get("head") or {}).get("ref", "")
@@ -260,7 +265,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
                 problems.append(f"{result.failed_calls} of {len(result.calls)} model calls failed; some files weren't reviewed.")
             if result.salvaged_calls:
                 problems.append(f"{result.salvaged_calls} of the model's replies were cut off; anything it found after the cut is missing.")
-    elif ctx.model is None:
+    elif ctx.model is None and not endpoint_off(ctx.policy.review.endpoint):  # off is the maintainers' choice, not a problem: the details say it
         problems.append("No model is configured, so this review has only the checks.")
     large = engine.large
     # The files sent this time whose answer came back cut off or not the JSON asked for, each
@@ -381,7 +386,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
         triage=sorted_pr, notes=notes, coverage=coverage, problems=problems,
         muted=sorted(set(muted) | set(learned.rules)) if learned else muted,
         **_walkthrough(large, findings), hidden=_hidden_line(hidden, learned, number), label_held=held,
-        agent=agent.line() if agent is not None else "",
+        agent=agent.line() if agent is not None else "", model_off=ctx.model is None and endpoint_off(ctx.policy.review.endpoint),
     )
     # The next review reads what changed since this head, plus `unread`, so
     # it reads those again rather than calling a review it never finished

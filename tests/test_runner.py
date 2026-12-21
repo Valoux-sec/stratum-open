@@ -567,6 +567,18 @@ def test_a_comment_on_the_pr_explains_one_finding_by_its_fingerprint(gh):
     assert "`/stratum explain <fingerprint>`" in gh.issue_comments_[7][-1]["body"] and len(model.prompts) == calls
 
 
+def test_explain_with_the_model_off_says_its_off(gh, monkeypatch):
+    monkeypatch.delenv("STRATUM_MODEL_ENDPOINT", raising=False)
+    review_pull(context(gh, FakeModel(model_answer())), 7)
+    fp = finding_fingerprint(gh, "Unknown id")
+    ctx = context(gh, None, policy=parse_policy("review:\n  endpoint: off\n"))
+    assert handle(ctx, *comment_event(f"/stratum explain {fp}", login="carol")) == "explain"
+    assert gh.issue_comments_[7][-1]["body"].startswith(
+        f"The model is off for this project ({publish.MODEL_OFF}), so Stratum can't explain findings in more detail.")
+    assert handle(context(gh, None), *comment_event(f"/stratum explain {fp}", login="carol")) == "explain"
+    assert gh.issue_comments_[7][-1]["body"].startswith("This project hasn't configured a model")
+
+
 def test_explaining_by_fingerprint_counts_against_the_daily_limit(gh):
     from stratum_open.github import commands
 
@@ -1295,6 +1307,12 @@ def test_the_left_out_notice_stays_inside_its_budget():
         ("review:\n  skip_bots: true\n", {"user": {"login": "dependabot[bot]", "type": "Bot"}}, "opened", "A PR by a bot"),
         ("review:\n  skip_authors: [Renovate]\n", {"user": {"login": "renovate"}}, "opened", "PRs by renovate"),
         ("review:\n  skip_labels: [wip]\n", {"labels": [{"name": "wip"}]}, "opened", "the label 'wip'"),
+        # GitHub label names are case-insensitive, and a repo can't hold both `wip` and `WIP`,
+        # so the policy's spelling and the PR's don't have to agree; the message uses the PR's.
+        ("review:\n  skip_labels: [wip]\n", {"labels": [{"name": "WIP"}]}, "opened", "the label 'WIP'"),
+        ("review:\n  skip_labels: [WIP]\n", {"labels": [{"name": "wip"}]}, "opened", "the label 'wip'"),
+        # `Docs` sorts first, so the message naming `WIP` is what proves the other label was filtered out.
+        ("review:\n  skip_labels: [wip]\n", {"labels": [{"name": "Docs"}, {"name": "WIP"}]}, "opened", "the label 'WIP'"),
         ("review:\n  skip_branches: ['release/**']\n", {"head": {"ref": "release/1.2"}}, "opened", "PRs from release/1.2"),
     ],
 )
