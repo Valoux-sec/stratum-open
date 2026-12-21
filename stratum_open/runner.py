@@ -112,15 +112,17 @@ def skip_reason(pull: dict, action: str | None, policy: Policy) -> str | None:
     # GitHub treats label names as case-insensitive, and a repo can't hold both
     # `wip` and `WIP`, so the policy's spelling shouldn't have to match the PR's.
     wanted = {name.lower() for name in rules.skip_labels}
-    labels = sorted(
-        name for name in {label.get("name", "") for label in pull.get("labels", [])} if name.lower() in wanted
-    )
+    labels = sorted(name for name in label_names(pull) if name.lower() in wanted)
     if labels:
         return f"The PR has the label {labels[0]!r} (review.skip_labels)."
     branch = (pull.get("head") or {}).get("ref", "")
     if branch and matches_any(branch, rules.skip_branches):
         return f"PRs from {branch} aren't reviewed (review.skip_branches)."
     return None
+
+
+def label_names(pull: dict) -> list[str]:
+    return [label.get("name", "") for label in pull.get("labels") or [] if isinstance(label, dict)]
 
 
 def from_fork(pull: dict, repo: str) -> bool:
@@ -449,7 +451,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
         ctx.log(f"couldn't publish the check run: {exc}")
 
     if policy.triage.enabled and not facts.draft:
-        labels = [label.get("name", "") for label in pull.get("labels") or [] if isinstance(label, dict)]
+        labels = label_names(pull)
         if agent is not None and policy.triage.agent_prs.label:
             try:
                 publish.apply_agent_label(gh, number, policy, agent.likely, agent.commits_read, labels)
