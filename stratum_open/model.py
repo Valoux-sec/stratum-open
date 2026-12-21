@@ -27,6 +27,9 @@ RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
 REFUSED_STATUSES = {400, 413}
 _FENCE_ANYWHERE = re.compile(r"```[a-zA-Z]*[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL)
 _TRAILING_COMMA = re.compile(r",\s*([}\]])")
+# The reasoning, where the server doesn't keep it apart from the answer. A chat template can put the opening
+# tag in the prompt (ZAYA's does), so the reply may only hold the closing one, on a line of its own.
+_THINKING = re.compile(r"\A\s*<think>.*?(?:</think>|\Z)|\A(?:.*?\n)?</think>[ \t]*(?:\n|\Z)", re.DOTALL)
 
 
 @dataclass
@@ -41,6 +44,12 @@ class Reply:
     # but didn't answer within the time limit, or refused it (REFUSED_STATUSES). Not a server
     # that couldn't be reached, or one that kept failing (an outage, which passes).
     repeats: bool = False
+
+    def __post_init__(self) -> None:
+        # Here, so a model built in code gets it too. A reply cut off before its reasoning ended is left empty:
+        # a finding drafted in there isn't the answer.
+        if isinstance(self.text, str):
+            self.text = _THINKING.sub("", self.text)
 
     @property
     def ok(self) -> bool:

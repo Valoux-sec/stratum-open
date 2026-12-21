@@ -96,3 +96,22 @@ def test_the_review_sets_gpt_oss_reasoning_on_the_model_without_a_policy_setting
     model = Model("http://localhost:11434/v1", "gpt-oss:20b", session=Recorder(OLLAMA_REPLY))
     policy, _, _ = effective_policy(parse_policy("review:\n  profile: small\n"), model)
     assert model.reasoning == "low" and (policy.review.reasoning, policy.review.verify) == ("low", "strict")
+
+
+ANSWER = '{"findings": [{"title": "Off by one"}]}'
+DRAFT = 'Maybe {"findings": [{"title": "A guess"}]}, or `if (x) { y() }`?'
+
+
+@pytest.mark.parametrize("content, text", [
+    (f"<think>\n{DRAFT} No.\n</think>\n\n{ANSWER}", ANSWER),
+    (f"{DRAFT} No.\n</think>\n\n{ANSWER}", ANSWER),  # the template put the opening tag in the prompt
+    (f"</think>\n\n{ANSWER}", ANSWER),  # and the model skipped thinking
+    (f"<think>\n{DRAFT} But", ""),  # cut off while thinking: the draft isn't the answer
+    ("<think>\nThey ask about line 3.\n</think>\n\nThe loop skips the last item.", "The loop skips the last item."),
+    ('{"findings": [{"title": "Cuts the reply at </think> twice"}]}', None),  # an answer about the tags stays whole
+    ("It cuts the reply at `</think>`, so <think> is left.", None),
+])
+def test_reasoning_a_server_leaves_in_the_reply_is_dropped(content, text):
+    session = Recorder({"choices": [{"message": {"content": content}}]})
+    reply = Model("https://gpu.example.com/v1", "m", session=session).complete("s", "u")
+    assert reply.text.strip() == (content if text is None else text)
