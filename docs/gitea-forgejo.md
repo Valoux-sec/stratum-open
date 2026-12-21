@@ -26,6 +26,7 @@ overrides what differs, with `action.py` reused for the event payload.
 | `ci_state` | check runs + combined status | `GET .../commits/{ref}/status` only | small |
 | labels | by name | `POST .../issues/{index}/labels` takes label ids on older versions; look the ids up by name | small |
 | `linked_issues` | GraphQL `closingIssuesReferences` | none: return `[]` | none |
+| `same_issue_pulls` | GraphQL `closedByPullRequestsReferences` | none: return `{}` | none |
 | `compare_files` | `/compare/{base}...{head}` | the same route on recent versions; on older ones return None (review everything) | check |
 | `commit_emails` | `/commits?author=` | the same filter, if the version has it; otherwise an empty set | check |
 

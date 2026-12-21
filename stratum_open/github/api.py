@@ -280,7 +280,7 @@ class GitHub:
         data = self.graphql(
             "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number)"
             "{closingIssuesReferences(first:10){nodes{number repository{nameWithOwner}"
-            "closedByPullRequestsReferences(first:10,includeClosedPrs:false){nodes{number state repository{nameWithOwner}}}}}}}}",
+            "closedByPullRequestsReferences(first:100,includeClosedPrs:false){nodes{number state repository{nameWithOwner}}}}}}}}",
             owner=owner, name=name, number=number,
         )
         here = self.repo.lower()
