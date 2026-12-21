@@ -64,4 +64,6 @@ Reading the files whole first found 14. Two changes came from reading them, befo
 - How often the rules catch code that's meant to do harm, beyond the eleven planted cases. Nothing here is malicious.
 - The build-hook rule on real PRs: none of the 610 adds a line to a `setup.py` or `build.rs`, and the projects have 11 such files.
 - A download saved to a file and run by a later command, unchecked, as dokku's Dockerfile does with nixpacks' installer. The rules read one command at a time and don't report it.
+- A download that goes through another program on its way to the shell (`curl … | base64 -d | sh`), one whose `| sh` is on the next line without a `\`, and one in a file the rules don't read (a Makefile, a Git hook, a script with no extension).
+- A line that only prints the command (`echo "Install with: curl … | sh"`) is flagged too. None of the projects read has one.
 - Whether a maintainer wants to hear about the true findings. Most of them are a project installing a well-known tool the way its documentation says to, which is the reason the rules are off unless a project turns them on.

@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -281,3 +282,37 @@ def test_scope_names_the_rules_a_path_gets():
     assert install_time.scope("Containerfile") == {"pipe-to-shell"}
     assert install_time.scope("README.md") == set()
     assert install_time.scope("test/package.json") == set()
+
+
+@pytest.mark.parametrize("added", [
+    ['    "postinst\\u0061ll": "node x.js"'],
+    ['    "postinstall":', '      "node x.js"'],
+    ['    "postinstall": "node x.js"' + " " * 6000],
+])
+def test_a_lifecycle_script_written_to_be_missed_is_still_flagged(added):
+    text = "\n".join(['{', '  "scripts": {', *added, "  }", "}"])
+    assert found(diff("package.json", added, context=["{", '  "scripts": {']), {"package.json": text}) == [("install/npm-lifecycle", 3)]
+
+
+def test_a_build_hook_line_that_starts_with_a_star_is_code():
+    assert found(diff("setup.py", ["    **{'x': os.system('make')},"])) == [("install/build-hook", 1)]
+    assert found(diff("build.rs", ['    *slot = Command::new("sh").status();'])) == [("install/build-hook", 1)]
+
+
+def test_a_setup_py_is_read_whole_for_the_names_it_imports(monkeypatch):
+    monkeypatch.setattr("stratum_open.checks.bandit.available", lambda: False)  # it has the Python files read anyway
+    [file] = parse_diff(diff("pkg/setup.py", ["check_call(['make'])"], start=42))
+    assert to_read(ON, [file])[0] == [file] and to_read(Policy(), [file])[0] == []
+
+
+def test_a_long_imported_name_isnt_put_in_for_its_alias():
+    # 400,000 characters for each `a` on a line of them took a gigabyte of memory.
+    assert install_time._imported(f"from os import {'x' * 400_000} as a, system as run\n") == {"run": "os.system"}
+
+
+def test_big_files_of_downloads_that_almost_reach_a_shell_are_read_fast():
+    # A move shows none of its lines in the diff, so a tiny PR can bring a megabyte of them.
+    slow = ["curl " * 498 + "|" + " " * 2400 + "x", "irm " * 600 + "|" + " " * 2400 + "x"]
+    start = time.process_time()
+    assert found(renamed("s/i", "s/i.sh"), {"s/i.sh": "\n".join(slow * 100)}) == []
+    assert time.process_time() - start < 5

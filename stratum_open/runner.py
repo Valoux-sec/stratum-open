@@ -596,7 +596,8 @@ def to_read(policy: Policy, files: list[FileDiff], *, around: bool = False) -> t
     them, and the files moved to where a check does more than where they
     were, beyond those, to read after them (see `read_contents`).
 
-    The first list: workflows and manifests always (they're small), Python
+    The first list: workflows and manifests always (they're small), with
+    `checks.install_time` on `setup.py` too, for the names it imports, Python
     files for Bandit when it's installed (and for Ruff, when `checks.ruff` is
     on), and otherwise the Python files whose change touches async code, for
     the missing-await check. With `checks.floating_promises` on and its
@@ -617,7 +618,7 @@ def to_read(policy: Policy, files: list[FileDiff], *, around: bool = False) -> t
     def wanted(file: FileDiff) -> bool:
         path = file.path
         workflow = path.startswith(".github/workflows/") or path.rsplit("/", 1)[-1] in ("action.yml", "action.yaml")
-        return workflow or manifest_kind(path) is not None
+        return workflow or manifest_kind(path) is not None or (policy.checks.install_time and path.rsplit("/", 1)[-1] == "setup.py")
 
     live = [f for f in files if f.status != "deleted" and not f.binary]
     fetch = [f for f in live if wanted(f)][:MAX_CONTEXT_FILES]
