@@ -2,7 +2,7 @@ import pytest
 
 from stratum_open.checks import bandit, run_checks
 from stratum_open.diff import parse_diff
-from stratum_open.policy import Policy
+from stratum_open.policy import Policy, parse_policy
 
 
 def diff(path, added=(), context=(), *, start=1):
@@ -161,3 +161,11 @@ def test_moves_cant_push_the_prs_own_code_out_of_bandit(monkeypatch):
 def test_the_plan_names_python_files_bandit_has_no_text_for():
     text = diff("app/a.py", ["x = 1"]) + diff("app/b.py", ["y = 2"]) + diff("tests/test_a.py", ["z = 3"])
     assert bandit.plan(parse_diff(text), {"app/a.py": "x = 1\n"}) == (["app/a.py"], ["app/b.py"])
+
+
+def test_checks_bandit_false_turns_bandit_off(monkeypatch):
+    monkeypatch.setattr(bandit, "available", lambda: True)
+    monkeypatch.setattr(bandit, "run_bandit", lambda sources: [issue(1)])
+    files, contents = parse_diff(diff("app.py", ["x = 1"])), {"app.py": "x = 1\n"}
+    assert [f.rule for f in run_checks(files, Policy(), contents=contents)] == ["bandit/B602"]  # on by default
+    assert run_checks(files, parse_policy("checks:\n  bandit: false\n"), contents=contents) == []

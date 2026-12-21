@@ -86,6 +86,8 @@ class Checks:
     go_vet: bool = False  # go vet's findings (and staticcheck's SA checks, if it's installed) on added lines of Go code; needs `go` on PATH
     clippy: bool = False  # Clippy's correctness lints on added lines of Rust code; needs `cargo` with the clippy component
     build_bot_prs: bool = False  # let those two build a PR a bot opened (Dependabot, Renovate), which runs the releases it brings in
+    # Last, so code that builds Checks by position keeps its meaning.
+    bandit: bool = True  # Bandit's Python security checks, when it's installed (the Action installs it)
 
 
 @dataclass(frozen=True)

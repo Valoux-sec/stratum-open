@@ -26,7 +26,9 @@ stratum-open = "stratum_open.cli:main"
 [project.optional-dependencies]
 test = ["pytest>=8", "jsonschema>=4"]  # jsonschema: the SARIF output is checked against the official schema
 app = ["PyJWT[crypto]>=2.8"]
-bandit = ["bandit>=1.7"]
+# The Action installs this one, so it's the release the README's false-alarm figure was measured with: Bandit adds
+# checks in patch releases too (B704 in 1.8.3, B615 in 1.8.6). Raise it once a newer one has been measured.
+bandit = ["bandit==1.9.4"]
 ruff = ["ruff>=0.16"]
 # The parser for checks.floating_promises.
 js = ["tree-sitter>=0.23", "tree-sitter-javascript>=0.23", "tree-sitter-typescript>=0.23"]
