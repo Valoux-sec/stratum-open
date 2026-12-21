@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from stratum_open import diff as diffs
 from stratum_open.diff import FileDiff, Packed
-from stratum_open.findings import CATEGORIES, SEVERITIES, Finding
+from stratum_open.findings import CATEGORIES, SEVERITIES, Finding, line_number
 from stratum_open.model import Model, Reply, is_model_failure, parse_json, salvage
 from stratum_open.policy import Policy
 
@@ -687,8 +687,8 @@ def _to_finding(raw: Any, by_path: dict[str, FileDiff]) -> Finding | None:
     if not title or not detail or path is None:
         return None
     file = by_path[path]
-    start = _int(raw.get("line"))
-    end = _int(raw.get("end_line")) or start
+    start = line_number(raw.get("line"))
+    end = line_number(raw.get("end_line")) or start
     # Small models miscount even printed line numbers, so the quoted code
     # decides where a finding goes; the numbers only break ties.
     located = _locate(_text(raw.get("code"), 2000), file, near=start)
@@ -803,18 +803,6 @@ def _match_path(name: str, by_path: dict[str, FileDiff]) -> str | None:
         return name
     candidates = [path for path in by_path if path.endswith("/" + name) or name.endswith("/" + path)]
     return candidates[0] if len(candidates) == 1 else None
-
-
-def _int(value: Any) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value if 0 < value < 10**7 else None
-    if isinstance(value, float) and value.is_integer():
-        return _int(int(value))
-    if isinstance(value, str) and value.strip().isdigit():
-        return _int(int(value.strip()))
-    return None
 
 
 # An @name, as GitHub would link it. GitHub links any @name that doesn't

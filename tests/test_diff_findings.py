@@ -131,6 +131,14 @@ def test_unknown_severity_and_category_are_normalised():
     assert (finding.severity, finding.category, finding.rule) == ("medium", "bug", "model:t")
 
 
+def test_a_stored_line_number_is_read_as_a_models_is():
+    def line(value):
+        return Finding.from_dict({"title": "t", "detail": "d", "line_start": value}).line_start
+
+    assert [line(value) for value in (7, 7.0, " 7 ")] == [7, 7, 7]
+    assert [line(value) for value in (0, -7, 7.5, True, "x", "²", "7" * 5000, 10**8, None)] == [None] * 9
+
+
 def test_only_newline_ends_a_line():
     crafted = "diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -1,2 +1,2 @@\n a = 1\u2028+fake = 2\n-b = 1\n+b = 2\r\n"
     [file] = parse_diff(crafted)

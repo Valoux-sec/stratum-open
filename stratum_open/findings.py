@@ -68,7 +68,7 @@ class Finding:
             if key not in known:
                 continue
             if key in ("line_start", "line_end"):
-                value = _line(value)
+                value = line_number(value)
             elif key == "confidence":
                 value = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.7
             elif key == "needs_human":
@@ -83,16 +83,14 @@ class Finding:
         return cls(**values)
 
 
-def _line(value: Any) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value if value > 0 else None
-    if isinstance(value, float) and value.is_integer() and value > 0:
-        return int(value)
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value.strip()) or None
-    return None
+def line_number(value: Any) -> int | None:
+    """A line number from a model's reply or from stored data; None for
+    anything that can't be one, such as a number past any file's end."""
+    if isinstance(value, str) and value.strip().isdecimal():  # not isdigit: "²" is a digit float() can't read
+        value = float(value)  # not int(), which raises past 4300 digits
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 10**7 else None
 
 
 def slug(text: str, limit: int = 48) -> str:
