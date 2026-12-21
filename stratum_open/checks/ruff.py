@@ -33,6 +33,7 @@ It runs as its own process with a time limit, like Bandit.
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
 import os
@@ -240,6 +241,7 @@ _DEFINITION = re.compile(r"\s*(?:async\s+def|def|class)\s")
 _FIRST_LINE = re.compile(r"from line (\d+)")
 _MAKES_NAMES = re.compile(r"\bglobals\(\)\s*(?:\[|\.update\b|\.setdefault\b)|\bsys\.modules\[__name__\]")
 _MODULE_GETATTR = re.compile(r"^(?:def\s+__getattr__\b|__getattr__\s*=)", re.MULTILINE)
+_SIBLING = re.compile(r"^[ \t]*from\s+\.(\w+)(?=[\s.])", re.MULTILINE)
 # How Ruff spots a `# noqa` comment, and its own `# ruff: ignore[...]`.
 _NOQA = re.compile(r"#\s*(?:noqa|ruff:\s*ignore)", re.IGNORECASE)
 
@@ -322,24 +324,32 @@ def check(files: list[FileDiff], contents: dict[str, str] | None = None) -> list
 
 def _left_out(issue: dict[str, Any], name: str, text: str) -> bool:
     """What a rule reports that isn't an error, or that Ruff has no way to know."""
-    code, lines = issue["code"], text.split("\n")
+    code, (lines, makes_names, getattr_, siblings) = issue["code"], _read(text)
     if code == "F811":
         # A name imported twice is untidy, not an error. A second `def` or `class` hides the first.
         first = _FIRST_LINE.search(issue["message"])
         both = [lines[n - 1] for n in (int(first.group(1)), issue["line"]) if 0 < n <= len(lines)] if first else []
         return len(both) < 2 or not all(_DEFINITION.match(line) for line in both)
-    if code in ("F821", "F822") and _MAKES_NAMES.search(text):
+    if code in ("F821", "F822") and makes_names:
         return True  # a file that writes to `globals()`, or sets attributes on its own module, can define any name
     if code == "F821":
         # In a package's `__init__.py`, `from ._api import x` binds `_api` too.
-        return basename(issue["path"]) == "__init__.py" and bool(name) and re.search(rf"^\s*from\s+\.{re.escape(name)}[\s.]", text, re.MULTILINE) is not None
+        return basename(issue["path"]) == "__init__.py" and name in siblings
     if code == "F822":
         # A module's own `__getattr__` can supply any name `__all__` lists.
-        return _MODULE_GETATTR.search(text) is not None
+        return getattr_
     if code == "PLE0101":
         # `return super().__init__()` returns None, as `__init__` must.
         return any("__init__(" in line for line in lines[issue["line"] - 1:issue["end_line"]])
     return False
+
+
+@functools.lru_cache(maxsize=1)  # Ruff's issues come file by file, and there can be thousands in one
+def _read(text: str) -> tuple[list[str], bool, bool, frozenset[str]]:
+    """What `_left_out` asks of a file: its lines, whether it can define any
+    name, whether it has a `__getattr__` of its own, and the modules beside it
+    that it imports from."""
+    return text.split("\n"), bool(_MAKES_NAMES.search(text)), bool(_MODULE_GETATTR.search(text)), frozenset(_SIBLING.findall(text))
 
 
 def run_ruff(sources: dict[str, str], *, rules: Iterable[str] = tuple(RULES), timeout: float = TIMEOUT_SECONDS) -> list[dict[str, Any]]:

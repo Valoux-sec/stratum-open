@@ -59,7 +59,7 @@ class FileDiff:
 
     def new_side(self) -> dict[int, str]:
         """Every new-file line the diff shows, added or unchanged."""
-        return {line.new: line.text for hunk in self.hunks for line in hunk.lines if line.new is not None}
+        return {number: text for number, (_, text) in self._shown.items()}
 
     def can_comment(self, start: int, end: int | None = None) -> bool:
         """GitHub only takes a comment on new-file lines inside one hunk, and

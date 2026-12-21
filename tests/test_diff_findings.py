@@ -1,3 +1,5 @@
+import time
+
 from stratum_open.diff import approx_tokens, pack, parse_diff, render
 from stratum_open.findings import Finding, anchor_to_diff, assign_fingerprints, dedupe, placeable, rank, risk_score
 
@@ -188,3 +190,11 @@ def test_check_findings_off_the_diff_key_on_their_own_line_of_the_file():
     again = Finding("`eval()` runs a string as code", "x", "high", "security", "app/helper.py", 4, 4, source="check", rule="code/eval")
     assign_fingerprints([again], added)
     assert again.fingerprint == first.fingerprint
+
+
+def test_thousands_of_findings_on_one_long_line_get_fingerprints_fast():
+    files = parse_diff("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1,1 @@\n+x = [" + "eval( y ), " * 20_000 + "]\n")
+    findings = [Finding(f"Undefined name: `n{n}`", "d", path="a.py", line_start=1, source="check", rule="ruff/F821") for n in range(4_000)]
+    start = time.process_time()
+    assign_fingerprints(findings, files)
+    assert len({f.fingerprint for f in findings}) == 4_000 and time.process_time() - start < 10

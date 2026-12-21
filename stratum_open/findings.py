@@ -115,20 +115,26 @@ def fingerprint(finding: Finding, files: dict[str, FileDiff], contents: dict[str
     file = files.get(finding.path)
     anchor = ""
     if file is not None and finding.line_start is not None:
-        anchor = _WS.sub(" ", file.snippet(finding.line_start, finding.line_end)).strip()
+        anchor = _squeezed(file.snippet(finding.line_start, finding.line_end))
         text = (contents or {}).get(finding.path)
         if not anchor and text is not None:
             lines = _lines(text)[finding.line_start - 1:finding.line_end or finding.line_start]
-            anchor = _WS.sub(" ", "\n".join(lines)).strip()
+            anchor = _squeezed("\n".join(lines))
     if not anchor:
         anchor = slug(finding.title)
     key = f"{finding.source}|{what}|{finding.path}|{anchor}".encode("utf-8")
     return hashlib.sha1(key, usedforsecurity=False).hexdigest()[:12]  # an id, not a secret
 
 
-@lru_cache(maxsize=1)  # a check's findings come file by file
+# A check's findings come file by file, and there can be thousands on one line.
+@lru_cache(maxsize=1)
 def _lines(text: str) -> list[str]:
     return text.split("\n")
+
+
+@lru_cache(maxsize=1)
+def _squeezed(code: str) -> str:
+    return _WS.sub(" ", code).strip()
 
 
 def assign_fingerprints(findings: Iterable[Finding], files: list[FileDiff], contents: dict[str, str] | None = None) -> None:

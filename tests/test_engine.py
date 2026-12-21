@@ -235,7 +235,8 @@ def test_a_finding_on_a_blank_line_is_kept_until_the_model_reads_its_file_again(
     assert carry(wide, ends, set(), set()) == ([], {finding.fingerprint: changed})
 
 
-def test_a_file_with_thousands_of_findings_is_reviewed_fast():
+def test_a_file_with_thousands_of_findings_is_reviewed_fast(monkeypatch):
+    monkeypatch.setattr("stratum_open.checks.bandit.available", lambda: False)  # on a busy machine it runs into its own time limit
     # A move shows none of its lines, so a tiny PR can bring in as many as these. They took over a minute.
     lines = [f"eval(x{n})" for n in range(20_000)]
     moved = parse_diff("diff --git a/tests/x.py b/app/x.py\nsimilarity index 100%\nrename from tests/x.py\nrename to app/x.py\n")

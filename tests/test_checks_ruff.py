@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -133,6 +134,14 @@ def test_a_module_with_its_own_getattr_can_list_any_name_in_all(monkeypatch):
     plain = ["__all__ = ['lazy']", "class Box:", "    def __getattr__(self, name):", "        return 1"]
     findings = ruff.check(parse_diff(diff("app.py", lazy) + diff("other.py", plain)), {"app.py": "\n".join(lazy) + "\n", "other.py": "\n".join(plain) + "\n"})
     assert [(f.path, f.title) for f in findings] == [("other.py", "Undefined name in `__all__`: `lazy`")]
+
+
+def test_a_file_with_thousands_of_undefined_names_is_read_fast(monkeypatch):
+    lines = [f"u{n} + u{n}" for n in range(20_000)]
+    fake_ruff(monkeypatch, [issue(n + 1, message=f"Undefined name `u{n}`", path="pkg/__init__.py") for n in range(len(lines))])
+    files = parse_diff(diff("pkg/__init__.py", lines))
+    start = time.process_time()
+    assert len(ruff.check(files, {"pkg/__init__.py": "\n".join(lines)})) == len(lines) and time.process_time() - start < 10
 
 
 def test_an_init_that_returns_another_inits_result_is_fine(monkeypatch):
