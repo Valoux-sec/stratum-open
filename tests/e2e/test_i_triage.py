@@ -23,6 +23,19 @@ def test_queue_with_no_open_prs(fake_github, make_context):
     assert [i["title"] for i in fake_github.issues] == [TITLE]
 
 
+def test_the_queue_groups_open_prs_that_close_the_same_issue_from_its_one_query(fake_github, make_context):
+    fake_github.add_pull(4, diff=DIFF, title="Fix the parser", body=None, linked_issues=[12])
+    fake_github.add_pull(5, diff=DIFF, title="Fix the parser too", body=None, linked_issues=[12, 13])
+    fake_github.add_pull(6, diff=DIFF, title="Something else", body=None, linked_issues=[13])
+    fake_github.add_pull(7, diff=DIFF, title="Unlinked", body=None, linked_issues=[])
+    body = update_queue(make_context(model=None), post=False)
+    assert ("### Open PRs for the same issue (2)\n\n- #12: #4 (not reviewed yet), #5 (not reviewed yet)\n"
+            "- #13: #5 (not reviewed yet), #6 (not reviewed yet)\n") in body
+    assert "- #5 Fix the parser too · same issue as #4, #6\n" in body and "- #7 Unlinked\n" in body
+    assert len(fake_github.requests_to("POST", r"^/graphql$")) == 1
+    assert [r for r in fake_github.requests if r["path"] != "/graphql"] == []
+
+
 @pytest.mark.slow
 def test_queue_with_a_thousand_open_prs_is_capped(fake_github, make_context):
     for n in range(1, 1001):
@@ -126,6 +139,45 @@ def test_ci_waiting_for_approval_is_not_a_pass(fake_github, make_context, fake_m
     assert fake_github.labels_on(7) == ["triage: needs a maintainer"]
     asked = fake_github.requests_to("GET", r"/actions/runs$")
     assert [(r["query"]["head_sha"], r["query"]["event"]) for r in asked] == [(HEAD, "pull_request")]
+    assert_contract(fake_github, number=7, head=HEAD, logs=logs)
+
+
+CLEAN = DIFF.replace(f"+    {SQL_LINE}", '+    cur = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,))')
+PASSED = [{"name": "tests", "status": "completed", "conclusion": "success"}]
+
+
+def test_ready_min_evidence_doesnt_count_running_ci_against_a_pr(fake_github, make_context, logs):
+    fake_github.add_pull(7, diff=CLEAN, linked_issues=[3])
+    fake_github.ci_runs[HEAD] = [{"name": "tests", "status": "in_progress", "conclusion": None}]
+    ctx = make_context(model=None, policy_text=ON + "  ready_min_evidence: 2\n")
+    assert review_pull(ctx, 7).triage.key == "ready"  # when the PR is opened, its CI has only started
+    fake_github.ci_runs[HEAD] = []
+    assert review_pull(ctx, 7).triage.key == "low_effort"
+    assert fake_github.labels_on(7) == ["triage: low effort"]
+    assert_contract(fake_github, number=7, head=HEAD, logs=logs)
+
+
+def test_ready_min_evidence_keeps_a_pr_ready_when_the_model_gives_no_verdict(fake_github, make_context, fake_model, logs):
+    fake_github.add_pull(7, diff=CLEAN, linked_issues=[])
+    fake_github.ci_runs[HEAD] = PASSED
+    ctx = make_context(policy_text=ON + "  ready_min_evidence: 2\n")
+    fake_model.default = Response.status(500)
+    assert review_pull(ctx, 7).triage.key == "ready"  # the call failed: whether it matches its description isn't known
+    fake_model.default = Response.ok(json_reply([]))
+    assert review_pull(ctx, 7).triage.evidence == ["CI passes.", "The change matches its description."]
+    calls = len(fake_model.chat_calls)
+    assert review_pull(ctx, 7, at=HEAD).triage.key == "ready"  # CI ran again: the same head, and no model call
+    assert len(fake_model.chat_calls) == calls and fake_github.labels_on(7) == ["triage: ready"]
+    assert_contract(fake_github, number=7, head=HEAD, logs=logs)
+
+
+def test_ready_min_evidence_expects_no_verdict_with_the_model_off(fake_github, make_context, logs):
+    fake_github.add_pull(7, diff=CLEAN, linked_issues=[])
+    fake_github.ci_runs[HEAD] = PASSED
+    off = "review:\n  endpoint: off\n" + ON
+    outcome = review_pull(make_context(model=None, policy_text=off + "  ready_min_evidence: 2\n"), 7)
+    assert outcome.triage.key == "low_effort"  # no model will ever say it matches, so one thing is all it has
+    assert review_pull(make_context(model=None, policy_text=off + "  ready_min_evidence: 1\n"), 7).triage.key == "ready"
     assert_contract(fake_github, number=7, head=HEAD, logs=logs)
 
 

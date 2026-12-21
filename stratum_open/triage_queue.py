@@ -25,6 +25,7 @@ def update_queue(ctx: Context, *, post: bool = True, poster: str | None = None) 
             continue
         found = publish.current_state(pull["comments"], ctx.bot)[1].triage
         facts = PRFacts.from_pull(pull, [])
+        facts.linked_issues = pull.get("linked_issues")  # None: not known, so it's grouped with nothing
         facts.additions, facts.deletions = found.get("additions", 0), found.get("deletions", 0)
         result = None
         if found.get("key"):

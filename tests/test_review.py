@@ -4,6 +4,7 @@ import pytest
 from fakes import FakeModel
 
 from stratum_open.diff import parse_diff
+from stratum_open.engine import analyze
 from stratum_open.model import Reply, parse_json
 from stratum_open.policy import parse_policy
 from stratum_open.review import COMMAND, call_model, demention, parse, review
@@ -349,6 +350,15 @@ def test_a_repeated_finding_of_one_severity_keeps_its_earliest_copy():
     result = review(title="t", description="d", files=parse_diff(PAY), policy=parse_policy(None), model=FakeModel(answer(findings=[second, first])))
     assert [(f.severity, f.line_start) for f in result.findings] == [("high", 3)]
     assert result.findings[0].detail == "An empty list divides by zero. The same applies to line 5."
+
+
+@pytest.mark.parametrize("titles", [("ロックがない", "単位が違う"), ("Нет блокировки", "Неверная единица"), ("`share` のロックがない", "`share` の単位が違う")])
+@pytest.mark.parametrize("placed", [True, False])
+def test_two_titles_in_another_script_are_two_findings(titles, placed):
+    code = ["share = sum(i.amount for i in paid) / len(items)", "rate = sum(i.amount for i in refund) / len(refund)"] if placed else ["", ""]
+    found = [dict(_divides(line, None, "medium"), title=title) for line, title in zip(code, titles)]
+    result = analyze(title="t", description="d", files=parse_diff(PAY), policy=parse_policy(None), model=FakeModel(answer(findings=found)))
+    assert [(f.title, f.detail) for f in result.findings if f.source == "model"] == [(title, "An empty list divides by zero.") for title in titles]
 
 
 def test_narration_and_low_findings_are_not_shown_by_default():

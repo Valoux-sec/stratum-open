@@ -335,6 +335,13 @@ def test_review_staged_says_once_when_bandit_and_ruff_didnt_run(committed, capsy
     assert err.count("didn't run") == 1
     assert ("Bandit and Ruff didn't run on the staged Python files: not installed here. "
             "In the pre-commit hook, add `bandit` and `ruff` to its additional_dependencies.") in err
+    (repo / ".stratum" / "policy.yml").write_text("checks:\n  bandit: false\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "Turn both off")
+    (repo / "app.py").write_text("x = 3\n")
+    git("add", ".")
+    assert cli.main(["review", "--staged", "--no-model", "--fail-on", "low"]) == 0
+    assert "didn't run" not in capsys.readouterr().err  # neither is wanted
 
 
 def test_review_staged_on_the_first_commit(tmp_path, capsys, monkeypatch):

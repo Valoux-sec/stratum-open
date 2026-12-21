@@ -94,7 +94,7 @@ def line_number(value: Any) -> int | None:
 
 
 def slug(text: str, limit: int = 48) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:limit] or "finding"
+    return re.sub(r"[\W_]+", "-", text.lower()).strip("-")[:limit] or "finding"
 
 
 def severity_rank(severity: str) -> int:
