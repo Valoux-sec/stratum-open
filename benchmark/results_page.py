@@ -6,7 +6,7 @@ Each run's summary.md holds that run's numbers, and the READMEs quote a few of
 them by hand, where a copy can drift. This reads every folder under
 benchmark/results/ with the scorers' own functions and writes
 benchmark/RESULTS.md: each number with its sample size, a 95% interval, and
-how much of it a person has marked. tests/test_results_page.py fails when the
+how much of it has been read and marked. tests/test_results_page.py fails when the
 page is out of date, or when a README quotes a figure the results don't give.
 
 Nothing here reviews a PR or calls a model. The page has no dates and no paths
