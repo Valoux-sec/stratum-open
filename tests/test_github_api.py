@@ -29,6 +29,25 @@ def test_same_issue_pulls_keeps_this_repositorys_other_open_prs(monkeypatch):
     assert asked == [{"owner": "Acme", "name": "Widget", "number": 7}]
 
 
+def test_the_queue_leaves_out_an_issue_a_pr_closes_in_another_repository(monkeypatch):
+    gh = GitHub("t", "Acme/Widget")
+    here, there = {"nameWithOwner": "acme/widget"}, {"nameWithOwner": "acme/other"}
+    closes = {"nodes": [{"number": 12, "repository": there}, {"number": 13, "repository": here}, None]}
+    asked = []
+
+    def graphql(query, **variables):
+        asked.append(query)
+        if "pullRequests(" in query:
+            return {"repository": {"pullRequests": {"nodes": [{"number": 7, "closingIssuesReferences": closes}]}}}
+        return {"repository": {"pullRequest": {"closingIssuesReferences": closes}}}
+
+    monkeypatch.setattr(gh, "graphql", graphql)
+    [pull] = gh.open_pulls_with_comments(100)
+    assert pull["linked_issues"] == [13]  # there, #12 is another issue than #12 here
+    assert "closingIssuesReferences(first:10){nodes{number repository{nameWithOwner}}}" in asked[0]
+    assert gh.linked_issues(7) == [12, 13]  # triage asks only whether the PR links an issue, wherever it is
+
+
 def test_a_label_with_a_slash_stays_one_path_segment(monkeypatch):
     gh = GitHub("t", "acme/widget")
     urls = []
