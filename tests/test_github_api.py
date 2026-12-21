@@ -49,6 +49,23 @@ def test_the_queue_leaves_out_an_issue_a_pr_closes_in_another_repository(monkeyp
     assert gh.linked_issues(7) == [12, 13]  # triage asks only whether the PR links an issue, wherever it is
 
 
+def test_an_issue_the_token_cant_read_costs_neither_the_queue_nor_the_pr(monkeypatch):
+    gh = GitHub("t", "acme/widget")
+    path = ["repository", "pullRequests", "nodes", 0, "closingIssuesReferences", "nodes", 0]
+    unread = {"nodes": [None]}
+    answer = {"data": {"repository": {"pullRequests": {"nodes": [{"number": 7, "closingIssuesReferences": unread}]},
+                                      "pullRequest": {"closingIssuesReferences": unread}}},
+              "errors": [{"message": "Resource not accessible", "path": path}]}
+    monkeypatch.setattr(gh, "request", lambda *args, **kwargs: answer)
+    assert [(p["number"], p["linked_issues"]) for p in gh.open_pulls_with_comments(100)] == [(7, [])]
+    answer["errors"].append({"message": "Something else", "path": path[:3]})
+    with pytest.raises(GitHubError):
+        gh.open_pulls_with_comments(100)
+    del answer["errors"]
+    with pytest.raises(GitHubError):  # [] would say it links no issue, and `close_without_issue` closes a PR for that
+        gh.linked_issues(7)
+
+
 def test_a_label_with_a_slash_stays_one_path_segment(monkeypatch):
     gh = GitHub("t", "acme/widget")
     urls = []

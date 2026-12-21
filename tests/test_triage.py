@@ -188,6 +188,14 @@ def test_the_queue_groups_prs_that_close_the_same_issue():
     assert "same issue" not in render_queue([(first, triage(first, [], POLICY)), (unrelated, None)], POLICY)
 
 
+def test_a_queue_line_names_five_of_the_other_prs_for_its_issue():
+    rows = [(facts(number=n, title="Fix", linked_issues=[9]), None) for n in range(1, 101)]
+    text = render_queue(rows, POLICY)
+    assert "- #1 Fix · same issue as #2, #3, #4, #5, #6 and 94 more\n" in text
+    assert "- #7 Fix · same issue as #1, #2, #3, #4, #5 and 94 more\n" in text
+    assert "and" not in render_queue(rows[:6], POLICY).split("### Not reviewed yet")[1]
+
+
 def test_the_queue_pings_nobody_named_in_a_title():
     titled = facts(number=5, title="Ping @acme/security-team and @octocat")
     text = render_queue([(titled, triage(titled, [], POLICY)), (facts(number=6, title="cc @mona"), None)], POLICY)
