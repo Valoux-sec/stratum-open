@@ -368,21 +368,23 @@ repos:
 The target is a 7–20B open model. Defaults:
 - `gpt-oss:20b` in the example workflow, on GitHub's runner;
 - `qwen2.5-coder:7b` through Ollama when neither the workflow nor `review.model_name` names a model, since `gpt-oss:20b` needs 16 GB of RAM;
-- any OpenAI-compatible server works. For a model that thinks before it answers (Qwen3, ZAYA) on vLLM or llama-server, `review.reasoning: off` tells its chat template not to (`enable_thinking: false`);
+- any OpenAI-compatible server works. For a model that thinks before it answers (Qwen3, ZAYA) on vLLM or llama-server, `review.reasoning: off` tells its chat template not to (`enable_thinking: false`). ZAYA1.5 gets that setting by itself, and vLLM can decode it several tokens at a time on the GPUs [its model card](https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion) lists: start it with the card's `vllm/vllm-openai:zaya` image and `--speculative-config '{"method": "single_forward"}'`, then set `review.endpoint` to that server and `review.model_name: Zyphra/ZAYA1.5-8B-Diffusion`. We haven't measured it that way;
 - a hosted model works too, if your project prefers one (`review.model: hosted`, with the key in `STRATUM_MODEL_API_KEY`).
 
-On GitHub's free runner (4 CPUs, 16 GB RAM, no GPU) you can choose between two models. The numbers are from the [planted-bug benchmark](benchmark/README.md): 39 real PRs, each with one bug planted. Every number, with its sample size and 95% interval, is on the [results page](benchmark/RESULTS.md).
+On GitHub's free runner (4 CPUs, 16 GB RAM, no GPU) you can choose between three models. The numbers are from the [planted-bug benchmark](benchmark/README.md): 39 real PRs, each with one bug planted. Every number, with its sample size and 95% interval, is on the [results page](benchmark/RESULTS.md).
 
 | `ollama-model` | Policy setting | Bugs found | Wrong comments per clean PR | Time per PR | Download |
 | --- | --- | --- | --- | --- | --- |
 | `qwen2.5-coder:7b` | | 1 of 39 | about 0.4 | about 2.5 min | 4.7 GB, kept in the Actions cache |
 | `gpt-oss:20b` (the example's) | `review.reasoning: low`, `review.verify: strict`, `review.logic_pass: true` and `review.context_lines: 10`, set for it automatically | 27 of 39 | about 0.4 | about 11.5 min | 13.8 GB, downloaded each run |
 | `gpt-oss:20b`, [faster](#a-faster-review) | `review.reasoning: low` and `review.verify: strict` set for it, with `review.logic_pass: false` and `review.context_lines: 0` in the policy file | 16 of 39 (12 to 18 over four runs) | about 0.2 | about 3.5 min | 13.8 GB, downloaded each run |
+| `hf.co/Zyphra/ZAYA1.5-8B-Diffusion-GGUF:Q4_K_M` (from the release after 0.3.0) | `review.reasoning: off`, set for it automatically | 3 of 39 | about 1.3 | about 0.7 min | 5.6 GB, kept in the Actions cache |
 
 Where the figures come from:
 - **The 7B:** [2026-11-07-planted-actions-cpu](benchmark/results/2026-11-07-planted-actions-cpu/summary.md).
 - **`gpt-oss:20b`, the example's:** [2026-11-13-logic-pass-actions-cpu](benchmark/results/2026-11-13-logic-pass-actions-cpu/notes.md), on all 39 cases: the 19 its settings were chosen on, and the 20 kept back.
 - **`gpt-oss:20b`, faster:** [2026-11-08-gpt-oss-actions-cpu](benchmark/results/2026-11-08-gpt-oss-actions-cpu/summary.md), and the range over it and three other runs on all 39.
+- **ZAYA:** [2026-12-21-zaya-actions-cpu](benchmark/results/2026-12-21-zaya-actions-cpu/notes.md). It's the fastest, but it finds little and is noisy: 50 comments on the 39 PRs with nothing wrong, against 15 from `gpt-oss:20b`.
 - **The 20 kept-back cases alone,** run again on 21 Nov ([2026-11-21-gpt-oss-test-split-actions-cpu](benchmark/results/2026-11-21-gpt-oss-test-split-actions-cpu/notes.md)): the example's settings found 14 of 20 and the faster review 5 of 20, with a median of about 11.5 and 3.3 minutes a review.
 
 `gpt-oss:20b` finds far more than the 7B. The logic pass and the ten lines of code around each change are what make it slow: they find about half as many bugs again, including inverted `return`s and off-by-ones the plain review never caught, for about three times the wait. Two costs of `gpt-oss:20b` either way:
