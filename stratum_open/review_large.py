@@ -28,12 +28,12 @@ from typing import Any, Callable, Sequence
 from stratum_open import areas as path_areas
 from stratum_open import diff as diffs
 from stratum_open.diff import FileDiff
-from stratum_open.findings import Finding, severity_rank, slug
+from stratum_open.findings import Finding, severity_rank
 from stratum_open.model import Reply, parse_json
 from stratum_open.policy import Policy
 from stratum_open.review import (
-    GUIDANCE_CHARS, MAX_DESCRIPTION_CHARS, OUTPUT_RESERVE_TOKENS, _kept, _one_per_claim, _text, call_model, demention, one_line,
-    prompt_parts, read_reply,
+    GUIDANCE_CHARS, MAX_DESCRIPTION_CHARS, OUTPUT_RESERVE_TOKENS, _kept, _one_per_claim, _one_per_title, _text, call_model,
+    demention, one_line, prompt_parts, read_reply,
 )
 
 REVIEW_MODES = {
@@ -261,7 +261,8 @@ def review_files(
         review.risk_score = _score(primary.get("risk_score"))
         review.change_summary = demention(_text(primary.get("change_summary"), 300)) or "Changed in this PR."
         review.why_it_matters = _text(primary.get("why_it_matters"), 300) or review.why_it_matters
-        result.findings += _file_findings(file, datas, policy, result)
+        # Findings about other files are dropped: each call saw only this one.
+        result.findings += _one_per_title([f for data in datas for f in _kept(data.get("findings"), {file.path: file}, policy, result)])
     if policy.review.quiet:  # each call saw one file, so only here can a claim be seen to repeat
         result.findings = _one_per_claim(result.findings)
     return result
@@ -360,18 +361,6 @@ def _run(model: Any, tasks: list[_Task], parallel: int) -> list[tuple[_Task, Rep
         return [one(task) for task in tasks]
     with ThreadPoolExecutor(max_workers=min(parallel, len(tasks))) as pool:
         return list(pool.map(one, tasks))
-
-
-def _file_findings(file: FileDiff, datas: list[dict[str, Any]], policy: Policy, result: LargeReview) -> list[Finding]:
-    """One file's findings from all its passes: one per title, the most
-    severe copy kept. Findings about other files are dropped; each call saw
-    only this one."""
-    by_title: dict[str, Finding] = {}
-    for finding in (f for data in datas for f in _kept(data.get("findings"), {file.path: file}, policy, result)):
-        key = slug(finding.title)
-        if key not in by_title or severity_rank(finding.severity) > severity_rank(by_title[key].severity):
-            by_title[key] = finding
-    return list(by_title.values())
 
 
 def _mode(policy: Policy) -> str:

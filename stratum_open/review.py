@@ -610,16 +610,13 @@ def not_a_defect(title: str, category: str) -> bool:
     return any(pattern.search(title) for kind, pattern in _NOT_A_DEFECT.items() if SPARED.get(kind) != category)
 
 
-def _fewer(findings: list[Finding]) -> list[Finding]:
-    """A small model repeats one vague worry down a file. One finding per
-    title per file (naming the other lines), and at most a few per file,
-    most severe first. The copy kept is the one `findings.dedupe` would keep:
-    the most severe, then anchored, then confident, then the earliest line.
-    Keeping the earliest line alone let a milder copy demote a critical one,
-    and an unplaced copy take the inline comment from an anchored one. Within
-    a severity the more confident go first, as `findings.rank` orders them,
-    so the cut keeps a finding both passes reported over one only a single
-    pass did."""
+def _one_per_title(findings: list[Finding]) -> list[Finding]:
+    """A model repeats one worry down a file, and in every pass over it. One
+    finding per title per file, naming the other lines. The copy kept is the
+    one `findings.dedupe` would keep: the most severe, then anchored, then
+    confident, then the earliest line. Keeping the earliest line alone let a
+    milder copy demote a critical one, and an unplaced copy take the inline
+    comment from an anchored one."""
     from stratum_open.findings import severity_rank, slug
 
     groups: dict[tuple[str, str], list[Finding]] = {}
@@ -632,8 +629,18 @@ def _fewer(findings: list[Finding]) -> list[Finding]:
         if others:
             kept.detail += " The same applies to line" + ("s " if len(others) > 1 else " ") + ", ".join(map(str, others)) + "."
         merged.append(kept)
+    return merged
+
+
+def _fewer(findings: list[Finding]) -> list[Finding]:
+    """One finding per title per file, and at most a few per file, most
+    severe first. Within a severity the more confident go first, as
+    `findings.rank` orders them, so the cut keeps a finding both passes
+    reported over one only a single pass did."""
+    from stratum_open.findings import severity_rank
+
     by_file: dict[str, list[Finding]] = {}
-    for finding in sorted(merged, key=lambda f: (-severity_rank(f.severity), -f.confidence)):
+    for finding in sorted(_one_per_title(findings), key=lambda f: (-severity_rank(f.severity), -f.confidence)):
         by_file.setdefault(finding.path, []).append(finding)
     return [f for kept in by_file.values() for f in kept[:MAX_FINDINGS_PER_FILE]]
 
