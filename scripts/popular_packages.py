@@ -67,7 +67,7 @@ def main() -> int:
     for registry, (names, source) in lists.items():
         kept = sorted(set(names[: TOP[registry]]))
         header = [f"# The {TOP[registry]:,} most-downloaded packages on {registry}, from {source}, on {today}.",
-                  "# Written by scripts/popular_packages.py; the look-alike check never flags these."]
+                  "# Written by scripts/popular_packages.py; the look-alike check never flags these, apart from popular.MISTAKEN."]
         (OUT / f"{registry}.txt").write_text("\n".join(header + kept) + "\n", encoding="utf-8", newline="\n")
         print(f"{registry}: {len(kept)} names")
     write_lookalikes()

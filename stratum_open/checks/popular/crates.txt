@@ -1,5 +1,5 @@
 # The 8,000 most-downloaded packages on crates, from the crates.io API (recent downloads), on 2026-12-10.
-# Written by scripts/popular_packages.py; the look-alike check never flags these.
+# Written by scripts/popular_packages.py; the look-alike check never flags these, apart from popular.MISTAKEN.
 Inflector
 RustyXML
 ab_glyph
