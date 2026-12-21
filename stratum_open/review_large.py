@@ -33,7 +33,7 @@ from stratum_open.model import Reply, parse_json
 from stratum_open.policy import Policy
 from stratum_open.review import (
     GUIDANCE_CHARS, MAX_DESCRIPTION_CHARS, OUTPUT_RESERVE_TOKENS, _kept, _one_per_claim, _one_per_title, _text, call_model,
-    demention, one_line, prompt_parts, read_reply,
+    demention, one_line, prompt_parts, read_reply, widened,
 )
 
 REVIEW_MODES = {
@@ -229,10 +229,8 @@ def review_files(
                                       path=one_line(file.path), max_findings=MAX_FINDINGS_PER_FILE_CALL) for lens in lenses]
         budget = min(MAX_FILE_TOKENS, policy.review.context_tokens - OUTPUT_RESERVE_TOKENS - 200
                      - diffs.approx_tokens(max(systems, key=len) + FILE_USER.format(**parts, clipped="", diff="")))
-        shown_file = diffs.with_context(file, (contents or {}).get(file.path), policy.review.context_lines)
+        shown_file = widened(file, contents, policy, budget)
         rendered = diffs.render(shown_file, style=style)
-        if shown_file is not file and diffs.approx_tokens(rendered) > budget:
-            shown_file, rendered = file, diffs.render(file, style=style)  # the code around mustn't crowd out the change
         if diffs.approx_tokens(rendered) > budget:
             rendered = diffs._clip(shown_file, max(500, budget), diffs.approx_tokens, style)
             review.clipped = True

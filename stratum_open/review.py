@@ -268,7 +268,6 @@ def review(
         if touched:
             notes.append("These files change often and are complex, so review them strictly: " + ", ".join(touched))
     context_block = "\nWhat the project's history says about these files:\n" + "".join(f"- {one_line(n)}\n" for n in notes) if notes else ""
-    style = policy.review.diff_format
     parts = prompt_parts(title, description, files, policy, guidance)
     system = SYSTEM.format(**parts, context=context_block, max_findings=MAX_FINDINGS_PER_CALL)
     previous_block = _previous_block(previous or [], {f.path for f in in_scope})
@@ -278,18 +277,12 @@ def review(
     # 250 more for the line naming files left out, known only after packing.
     longest = max(system, logic_system, key=diffs.approx_tokens)
     budget = policy.review.context_tokens - diffs.approx_tokens(longest + skeleton) - OUTPUT_RESERVE_TOKENS - 450
-    def widened(file: FileDiff) -> FileDiff:
-        """The file with the code around its hunks, if that still fits a call:
-        the code around mustn't crowd out the change itself."""
-        wide = diffs.with_context(file, (contents or {}).get(file.path), policy.review.context_lines)
-        return wide if wide is file or diffs.approx_tokens(diffs.render(wide, style=style)) < max(1000, budget) else file
-
-    shown_files = [widened(f) for f in in_scope]
+    room = max(1000, budget)
     packed = diffs.pack(
-        shown_files, max(1000, budget), policy.review.max_chunks,
+        [widened(f, contents, policy, room - 1) for f in in_scope], room, policy.review.max_chunks,  # `pack` counts one more a file
         skip=policy.ignored,
         priority=lambda f: (f.path in first) * 10**9 + (f.path in (hotspots or set())) * 1000 + f.additions + f.deletions,
-        style=style, large=policy.review.large_patch,
+        style=policy.review.diff_format, large=policy.review.large_patch,
     )
     result.packed = packed
     # Findings only on files the model was shown: it knows the others' names
@@ -352,6 +345,13 @@ def prompt_parts(title: str, description: str, files: list[FileDiff], policy: Po
         "all_files": ", ".join(f.path for f in files[:60]) + (f" and {len(files) - 60} more" if len(files) > 60 else ""),
         "legend": LEGEND[policy.review.diff_format],
     }
+
+
+def widened(file: FileDiff, contents: dict[str, str] | None, policy: Policy, room: int) -> FileDiff:
+    """The file with the code around its hunks (`review.context_lines`), if
+    that takes at most `room` tokens: it mustn't crowd out the change itself."""
+    wide = diffs.with_context(file, (contents or {}).get(file.path), policy.review.context_lines)
+    return wide if wide is file or diffs.approx_tokens(diffs.render(wide, style=policy.review.diff_format)) <= room else file
 
 
 def call_model(model: Any, system: str, user: str, max_tokens: int, *, json_mode: bool | None = None) -> tuple[Reply, dict[str, Any]]:
