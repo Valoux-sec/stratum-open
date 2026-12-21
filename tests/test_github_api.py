@@ -1,5 +1,7 @@
 import pytest
 
+from stratum_open.findings import Finding
+from stratum_open.github import publish
 from stratum_open.github.api import GitHub, GitHubError, _login
 from stratum_open.platform import CI
 
@@ -251,3 +253,16 @@ def test_a_run_approved_after_the_pr_closed_was_held_when_it_closed(monkeypatch)
     attempts[44, 2] = {**tests, "conclusion": "success", "run_started_at": "2026-03-02T09:30:00Z"}
     found["check-runs"] = [check_run("cla"), check_run("tests", started="09:30", completed="09:35")]
     assert gh.ci_state_at("a" * 40, closed, ignore={"Stratum"}) == CI.PASSED
+
+
+def test_a_flood_of_findings_takes_few_requests_and_is_counted_in_full():
+    sent = {}
+
+    class Checks:
+        def check_run(self, head_sha, name, conclusion, title, summary, text, annotations):
+            sent.update(title=title, annotations=annotations)
+
+    findings = [Finding("Worst", "d", "critical", path="a.py", line_start=1)] + [Finding("t", "d", path="a.py", line_start=n) for n in range(2, 5001)]
+    publish.publish_check(Checks(), "a" * 40, findings, "", conclusion="failure")
+    assert len(sent["annotations"]) == 500 and sent["annotations"][0]["title"] == "Worst"
+    assert sent["title"] == "1 critical, 4999 medium"

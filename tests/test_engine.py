@@ -2,6 +2,7 @@
 settings, its own findings, and its hooks."""
 
 import json
+import time
 from dataclasses import replace
 
 from fakes import FakeModel
@@ -232,3 +233,13 @@ def test_a_finding_on_a_blank_line_is_kept_until_the_model_reads_its_file_again(
     ends = parse_diff(DIFF.split("@@")[0] + "@@ -1,2 +1,3 @@\n import sqlite3\n+import requests\n \n")
     assert ends[0].can_comment(3) and not ends[0].can_comment(3, 4)
     assert carry(wide, ends, set(), set()) == ([], {finding.fingerprint: changed})
+
+
+def test_a_file_with_thousands_of_findings_is_reviewed_fast():
+    # A move shows none of its lines, so a tiny PR can bring in as many as these. They took over a minute.
+    lines = [f"eval(x{n})" for n in range(20_000)]
+    moved = parse_diff("diff --git a/tests/x.py b/app/x.py\nsimilarity index 100%\nrename from tests/x.py\nrename to app/x.py\n")
+    added = parse_diff(f"diff --git a/y.py b/y.py\nnew file mode 100644\n--- /dev/null\n+++ b/y.py\n@@ -0,0 +1,{len(lines)} @@\n" + "".join(f"+{line}\n" for line in lines))
+    start = time.process_time()
+    result = analyze(title="t", description="", files=moved + added, policy=parse_policy(""), model=None, contents={"app/x.py": "\n".join(lines)})
+    assert len(result.findings) == 40_000 and time.process_time() - start < 10

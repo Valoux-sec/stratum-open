@@ -32,6 +32,7 @@ MAX_LISTED = 15
 QUIET_SHOWN = 5  # `review.quiet`: the model's findings in view at most, on the lines or in the summary; the rest are folded
 QUIET_NOTES = 3  # ... and the history notes shown; the rest go under "What was reviewed"
 COMMENT_LIMIT = 65000
+MAX_ANNOTATIONS = 500  # on the check run, the most severe first: each 50 are a request, and a repo's Actions token has 1,000 an hour
 LABEL = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low"}
 # The hint under each inline comment, and the one 0.1 and 0.2 posted.
 HINT = "Reply `/stratum ignore` to hide it on this PR, or `/stratum explain` for more."
@@ -606,7 +607,7 @@ def publish_check(gh: GitHub, head_sha: str, findings: list[Finding], summary_te
             "annotation_level": _LEVEL[f.severity], "title": f.title[:255], "message": _short(f.detail, 1000),
         }
         for f in findings if f.anchored
-    ]
+    ][:MAX_ANNOTATIONS]
     gh.check_run(head_sha, name, conclusion, title, summary_text[:2000], "", annotations, **({"run_id": run_id} if run_id else {}))
 
 

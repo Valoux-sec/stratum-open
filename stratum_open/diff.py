@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Callable, Iterable
 
 from stratum_open import util  # not `count`, which `pack` takes as a parameter
@@ -64,17 +65,19 @@ class FileDiff:
         """GitHub only takes a comment on new-file lines inside one hunk, and
         none at all on a binary file or a submodule entry."""
         end = end or start
-        if start > end or self.binary:
+        if start > end or self.binary or start not in self._shown:
             return False
-        for hunk in self.hunks:
-            shown = {line.new for line in hunk.lines if line.new is not None}
-            if start in shown and end in shown:
-                return all(number in shown for number in range(start, end + 1))
-        return False
+        hunk = self._shown[start][0]
+        return all(number in self._shown and self._shown[number][0] == hunk for number in range(start, end + 1))
 
     def snippet(self, start: int, end: int | None = None) -> str:
-        side = self.new_side()
-        return "\n".join(side[n] for n in range(start, (end or start) + 1) if n in side)
+        return "\n".join(self._shown[n][1] for n in range(start, (end or start) + 1) if n in self._shown)
+
+    @cached_property
+    def _shown(self) -> dict[int, tuple[int, str]]:
+        """The new-file lines the diff shows, each with its hunk's index. Kept,
+        because every finding on the file looks its lines up."""
+        return {line.new: (index, line.text) for index, hunk in enumerate(self.hunks) for line in hunk.lines if line.new is not None}
 
 
 def parse_diff(text: str) -> list[FileDiff]:
