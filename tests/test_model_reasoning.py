@@ -18,10 +18,10 @@ class Response:
 
 
 class Recorder:
-    """Records each posted body; refuses with 400 a body that holds any of `refuse`."""
+    """Records each posted body; refuses with `status` a body that holds any of `refuse`."""
 
-    def __init__(self, reply, refuse=()):
-        self.reply, self.refuse, self.bodies = reply, set(refuse), []
+    def __init__(self, reply, refuse=(), status=400):
+        self.reply, self.refuse, self.status, self.bodies = reply, set(refuse), status, []
 
     def get(self, url, **kwargs):
         if url.startswith("http://localhost:11434") and url.endswith("/api/version"):
@@ -31,7 +31,7 @@ class Recorder:
     def post(self, url, json=None, **kwargs):
         self.bodies.append(dict(json))
         if self.refuse & set(json):
-            return Response({"error": "unknown field"}, 400)
+            return Response({"error": "unknown field"}, self.status)
         return Response(self.reply)
 
 
@@ -64,6 +64,28 @@ def test_an_openai_server_gets_reasoning_effort_and_drops_what_it_refuses():
     assert reply.ok
     assert [sorted(k for k in body if k in ("reasoning_effort", "response_format")) for body in session.bodies] == [
         ["reasoning_effort", "response_format"], ["response_format"], []]
+
+
+@pytest.mark.parametrize("reasoning, kwargs", [("default", None), ("low", None), ("off", {"enable_thinking": False})])
+def test_an_openai_server_is_told_not_to_think(reasoning, kwargs):
+    session = Recorder(OPENAI_REPLY)
+    assert Model("https://gpu.example.com/v1", "m", session=session, reasoning=reasoning).complete("s", "u").ok
+    assert session.bodies[-1].get("chat_template_kwargs") == kwargs
+
+
+def test_ollama_isnt_sent_chat_template_kwargs():
+    session = Recorder(OLLAMA_REPLY)
+    Model("http://localhost:11434/v1", "qwen3:14b", session=session, reasoning="off").complete("s", "u")
+    assert session.bodies[-1]["think"] is False and "chat_template_kwargs" not in session.bodies[-1]
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_an_openai_server_that_refuses_chat_template_kwargs_is_asked_again_without_it(status):
+    session = Recorder(OPENAI_REPLY, refuse={"chat_template_kwargs"}, status=status)
+    reply = Model("https://api.example.com/v1", "m", session=session, reasoning="off").complete("s", "u")
+    assert reply.ok and reply.text == '{"findings": []}'
+    assert ["chat_template_kwargs" in body for body in session.bodies] == [True, False]
+    assert "response_format" in session.bodies[-1]  # only the refused field goes
 
 
 def test_the_policy_sets_it_on_the_model():

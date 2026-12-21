@@ -171,14 +171,17 @@ class Model:
             body["response_format"] = {"type": "json_object"}
         if self.reasoning == "low":
             body["reasoning_effort"] = "low"
+        elif self.reasoning == "off":  # vLLM and llama-server hand this to the model's chat template (Qwen3, ZAYA)
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         # A server that refuses an optional field gets the call again without it, one at a time.
         while True:
             try:
                 data = self._post(f"{self.endpoint}/chat/completions", body)
                 break
             except ModelError as exc:
-                optional = next((key for key in ("reasoning_effort", "response_format") if key in body), None)
-                if exc.status != 400 or optional is None:
+                optional = next((key for key in ("reasoning_effort", "chat_template_kwargs", "response_format") if key in body), None)
+                # 400, or 422 from an API that checks the fields it's sent (Mistral's)
+                if exc.status not in (400, 422) or optional is None:
                     raise
                 del body[optional]
         choices = data.get("choices")
