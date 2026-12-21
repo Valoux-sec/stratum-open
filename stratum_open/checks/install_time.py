@@ -62,8 +62,9 @@ def check(files: list[FileDiff], contents: dict[str, str] | None = None) -> list
         added = [(n, text) for n, text in added if text.strip() and len(text) <= MAX_LINE]
         if "build-hook" in rules:
             names = _imported("\n".join(text for _, text in view(file, contents)))
+            comment = "//" if file.path.endswith(".rs") else "#"
             findings.extend(found for number, text in added
-                            if not text.lstrip().startswith(("#", "//")) and (found := _build_hook(file.path, number, text, names)))
+                            if not text.lstrip().startswith(comment) and (found := _build_hook(file.path, number, text, names)))
         else:
             # Only `#` opens a comment here: a line `--proto '=https' \` is part of a command, and `*)` a case's branch.
             for text, starts in _commands([line for line in added if not line[1].lstrip().startswith("#")]):
@@ -85,7 +86,7 @@ def _finding(path: str, number: int, rule: str, title: str, detail: str, suggest
 # npm, Yarn and pnpm run these three for anyone who installs the package. `prepare`
 # runs only for a git dependency or the project's own `npm install`, and is left out:
 # it's where most projects build and set up their hooks.
-_LIFECYCLE = re.compile(r'(?:^|[{,])\s*"(?P<key>preinstall|install|postinstall)"\s*:\s*(?:"(?P<command>(?:[^"\\]|\\.)*)"|$)')
+_LIFECYCLE = re.compile(r'(?:^|[{,])\s*"(?P<key>preinstall|install|postinstall)"(?:\s*:\s*(?:"(?P<command>(?:[^"\\]|\\.)*)"|$)|\s*$)')
 
 
 def _lifecycle(file: FileDiff, added: list[tuple[int, str]], text: str | None) -> list[Finding]:
@@ -94,12 +95,13 @@ def _lifecycle(file: FileDiff, added: list[tuple[int, str]], text: str | None) -
     # below it. In a file moved here from where it didn't count, every script is new.
     removed = [] if moved_in(file, scope) else file.removed()
     kept = {(match["key"], match["command"]) for line in removed for match in _declared(line)}
-    findings = []
+    findings, seen = [], set()
     for number, match in [(number, match) for number, line in added for match in _declared(line)]:
         key, command = match["key"], match["command"]
         # With the file at hand, a key outside "scripts" (a config block of the same name) isn't one.
-        if (key, command) in kept or (scripts is not None and key not in scripts):
+        if (command is not None and (key, command) in kept) or (scripts is not None and key not in scripts) or (number, key) in seen:
             continue
+        seen.add((number, key))
         findings.append(_finding(
             file.path, number, "install/npm-lifecycle", f"Adds a `{key}` script, which runs on install",
             f"npm, Yarn and pnpm run the `{key}` script{f', `{_short(command)}`,' if command else ''} whenever this package is installed: on "
@@ -115,8 +117,8 @@ def _lifecycle(file: FileDiff, added: list[tuple[int, str]], text: str | None) -
 
 def _declared(line: str) -> list[re.Match]:
     """The lifecycle scripts on a line. JSON lets a key be written `"post\\u0069nstall"`,
-    and its command be on the next line."""
-    return list(_LIFECYCLE.finditer(re.sub(r"\\u00([2-7][0-9a-fA-F])", lambda code: chr(int(code[1], 16)), line)))
+    and its command be on the next line. Letters only: a decoded `\\u0022` would end the command early."""
+    return list(_LIFECYCLE.finditer(re.sub(r"\\u00(6[1-9a-fA-F]|7[0-9aA])", lambda code: chr(int(code[1], 16)), line)))
 
 
 def _scripts(text: str | None) -> dict | None:
@@ -198,8 +200,8 @@ _ARGS = r"[^|;&\n]*+(?:&(?![&\s])[^|;&\n]*+)*+"
 _DIRECTORY = r"(?:/(?:[\w.-]+/)*+)?+"
 # What can stand between the pipe and the shell: sudo or env with their options (`-u deploy` takes
 # a value), assignments, and the shell's directory.
-_RUNNER = (rf"(?:{_DIRECTORY}(?:sudo|env)\s+(?:-\w*[ugCDhpRrTU]\s+\S+\s+|-\S+\s+)*+"
-           rf"|\w+=(?:\"[^\"\n]*\"|'[^'\n]*'|\S)*+\s+)*+{_DIRECTORY}")
+_RUNNER = (rf"(?:{_DIRECTORY}(?:sudo|env)\s+(?:-\w*[ugCDhpRrTU]\s+[^\s|]+\s+|-[^\s|]+\s+)*+"
+           rf"|\w+=(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s|])*+\s+)*+{_DIRECTORY}")
 _PIPES = (
     # curl ... | sh, wget -qO- ... | sudo bash -s --, curl ... | METHOD=script bash, curl ... | /usr/bin/env bash
     # ... | python, | python3 - --yes  (the interpreter reads the program from stdin; `-m json.tool` and the like don't)

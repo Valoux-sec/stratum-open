@@ -596,11 +596,11 @@ def to_read(policy: Policy, files: list[FileDiff], *, around: bool = False) -> t
     them, and the files moved to where a check does more than where they
     were, beyond those, to read after them (see `read_contents`).
 
-    The first list: workflows and manifests always (they're small), with
-    `checks.install_time` on `setup.py` too, for the names it imports, Python
+    The first list: workflows and manifests always (they're small), Python
     files for Bandit when it's installed (and for Ruff, when `checks.ruff` is
     on), and otherwise the Python files whose change touches async code, for
-    the missing-await check. With `checks.floating_promises` on and its
+    the missing-await check, and with `checks.install_time` on `setup.py`, for
+    the names it imports. With `checks.floating_promises` on and its
     parser installed, the JavaScript and TypeScript files that add a line
     starting with a call. With `checks.shellcheck` on and ShellCheck on PATH,
     the shell scripts, and the files with no extension that may be one (their
@@ -618,7 +618,7 @@ def to_read(policy: Policy, files: list[FileDiff], *, around: bool = False) -> t
     def wanted(file: FileDiff) -> bool:
         path = file.path
         workflow = path.startswith(".github/workflows/") or path.rsplit("/", 1)[-1] in ("action.yml", "action.yaml")
-        return workflow or manifest_kind(path) is not None or (policy.checks.install_time and path.rsplit("/", 1)[-1] == "setup.py")
+        return workflow or manifest_kind(path) is not None
 
     live = [f for f in files if f.status != "deleted" and not f.binary]
     fetch = [f for f in live if wanted(f)][:MAX_CONTEXT_FILES]
@@ -627,7 +627,7 @@ def to_read(policy: Policy, files: list[FileDiff], *, around: bool = False) -> t
     python = sorted((f for f in live if f.path.endswith(".py")),
                     key=lambda f: (not bandit.scope(f.path), moved_into(f, bandit.scope), -f.additions))
     whole = bandit.available() or (policy.checks.ruff and ruff.available())
-    fetch += (python if whole else [f for f in python if touches_async(f)])[:MAX_BANDIT_FILES]
+    fetch += (python if whole else [f for f in python if touches_async(f) or (policy.checks.install_time and f.path.rsplit("/", 1)[-1] == "setup.py")])[:MAX_BANDIT_FILES]
     if policy.checks.floating_promises and promises.available():
         fetch += [f for f in live if promises.worth_reading(f)][:MAX_PROMISE_FILES]
     if policy.checks.shellcheck and shellcheck.available():

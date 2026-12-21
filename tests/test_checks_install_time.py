@@ -287,6 +287,7 @@ def test_scope_names_the_rules_a_path_gets():
 @pytest.mark.parametrize("added", [
     ['    "postinst\\u0061ll": "node x.js"'],
     ['    "postinstall":', '      "node x.js"'],
+    ['    "postinstall"', '      : "node x.js"'],
     ['    "postinstall": "node x.js"' + " " * 6000],
 ])
 def test_a_lifecycle_script_written_to_be_missed_is_still_flagged(added):
@@ -294,15 +295,40 @@ def test_a_lifecycle_script_written_to_be_missed_is_still_flagged(added):
     assert found(diff("package.json", added, context=["{", '  "scripts": {']), {"package.json": text}) == [("install/npm-lifecycle", 3)]
 
 
-def test_a_build_hook_line_that_starts_with_a_star_is_code():
-    assert found(diff("setup.py", ["    **{'x': os.system('make')},"])) == [("install/build-hook", 1)]
-    assert found(diff("build.rs", ['    *slot = Command::new("sh").status();'])) == [("install/build-hook", 1)]
+def test_a_changed_lifecycle_script_isnt_taken_for_the_one_it_replaces():
+    old, new = '    "postinstall": "patch-package"', '    "postinstall": "patch-package\\u0022\\u0022; node x.js"'  # an escaped quote
+    [finding] = run_checks(parse_diff(diff("package.json", [new], removed=[old])), ON)
+    assert finding.rule == "install/npm-lifecycle" and "node x.js" in finding.detail
+    # The command is on the next line, so the key's line, indented again, doesn't say whether it's the same.
+    assert found(diff("package.json", ['      "postinstall":', '  "node x.js"'], removed=['    "postinstall":', '  "patch-package"'])) == [("install/npm-lifecycle", 1)]
+
+
+def test_a_script_repeated_on_one_line_is_reported_once():
+    line = '{"scripts": {' + '"install": "x", ' * 50_000 + '"a": "b"}}'
+    assert found(diff("package.json", [line]), {"package.json": line}) == [("install/npm-lifecycle", 1)]
+
+
+@pytest.mark.parametrize("path, line", [
+    ("setup.py", "    **{'x': os.system('make')},"),
+    ("setup.py", "    // os.system('make')"),
+    ("build.rs", '    *slot = Command::new("sh").status();'),
+    ("build.rs", '    #[allow(unused)] let s = Command::new("sh").status();'),
+])
+def test_a_build_hook_line_that_looks_like_another_languages_comment_is_code(path, line):
+    assert found(diff(path, [line])) == [("install/build-hook", 1)]
 
 
 def test_a_setup_py_is_read_whole_for_the_names_it_imports(monkeypatch):
     monkeypatch.setattr("stratum_open.checks.bandit.available", lambda: False)  # it has the Python files read anyway
     [file] = parse_diff(diff("pkg/setup.py", ["check_call(['make'])"], start=42))
     assert to_read(ON, [file])[0] == [file] and to_read(Policy(), [file])[0] == []
+
+
+def test_a_setup_py_is_read_once_and_takes_no_manifests_place(monkeypatch):
+    monkeypatch.setattr("stratum_open.checks.bandit.available", lambda: True)
+    many = "".join(diff(f"p{n}/setup.py", ["x = 1"]) for n in range(40))
+    paths = [f.path for f in to_read(ON, parse_diff(many + diff("package.json", ['  "a": 1'])))[0]]
+    assert "package.json" in paths and len(paths) == len(set(paths))
 
 
 def test_a_long_imported_name_isnt_put_in_for_its_alias():
@@ -312,7 +338,7 @@ def test_a_long_imported_name_isnt_put_in_for_its_alias():
 
 def test_big_files_of_downloads_that_almost_reach_a_shell_are_read_fast():
     # A move shows none of its lines in the diff, so a tiny PR can bring a megabyte of them.
-    slow = ["curl " * 498 + "|" + " " * 2400 + "x", "irm " * 600 + "|" + " " * 2400 + "x"]
+    slow = ["curl " * 498 + "|" + " " * 2400 + "x", "irm " * 600 + "|" + " " * 2400 + "x", "curl|a=" * 714, "curl|sudo -" * 454]
     start = time.process_time()
-    assert found(renamed("s/i", "s/i.sh"), {"s/i.sh": "\n".join(slow * 100)}) == []
+    assert found(renamed("s/i", "s/i.sh"), {"s/i.sh": "\n".join(slow * 50)}) == []
     assert time.process_time() - start < 5
