@@ -16,14 +16,16 @@ test fails when a stored field isn't listed here.
 
 **The Action keeps its memory on GitHub.** Stratum's summary comment on each PR
 carries a hidden copy of the last review's findings (title, detail, file,
-lines, the code they're on), of what a maintainer ignored, and of the paths
-of any files the model hasn't read yet, each with how many reviews of the
-commit got no usable answer for it. That's how the next push reviews only
-what changed, plus those files, and how a file that never gets one stops
-being sent again on the same commit. With `review.early_checks`, while the
-model runs it also holds the commit, the check run's ID and the fingerprints
-of the comments the checks posted first, so the full review can complete
-them; the full review removes it. It's the same text the PR's comments
+lines, the code they're on), of what the model said about the PR as a whole
+(its summary, whether the change matches its description, and if not, why),
+of what a maintainer ignored, and of the paths of any files the model hasn't
+read yet, each with how many reviews of the commit got no usable answer for
+it. That's how the next push reviews only what changed, plus those files, how
+sorting the same commit again keeps the model's verdict, and how a file that
+never gets a usable answer stops being sent again on the same commit.
+With `review.early_checks`, while the model runs it also holds the commit, the
+check run's ID and the fingerprints of the comments the checks posted first,
+so the full review can complete them; the full review removes it. It's the same text the PR's comments
 already show, it's deleted with the comment, and Stratum only reads it from a
 comment it wrote itself. With `review.learn_from_history` on, each review also
 reads the repo's latest comments, and the 👍/👎 and access of the people who

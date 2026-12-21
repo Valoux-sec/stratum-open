@@ -7,7 +7,7 @@ import json
 
 import pytest
 from fakes import FakeGitHub, FakeModel
-from test_runner import DIFF, FIXED, model_answer
+from test_runner import CLEAN, DIFF, DOWN, DOWN_REPLY, FIXED, NO, YES, model_answer, two_files
 
 from stratum_open import action
 from stratum_open.github import publish
@@ -84,6 +84,34 @@ def both_ways(answers, *, diff=DIFF, policy_text=EARLY, before=None):
 
 def comments_posted(gh):
     return [c for review in gh.reviews for c in review["comments"]]
+
+
+# ── what the model said of the PR as a whole ─────────────────────────────
+
+
+def test_the_early_post_of_a_push_keeps_the_last_verdict_and_doesnt_show_it():
+    gh = GitHub(diff=CLEAN)
+    review_pull(context(gh, FakeModel(NO)), 7)
+    kept = publish.state_text(gh.issue_comments_[7][0]["body"])
+    gh.move_head(7, "b" * 40)
+    post_early(context(gh, FakeModel()), 7)
+    body = gh.issue_comments_[7][0]["body"]
+    assert publish.state_text(body) == kept and publish.State.decode(body).matches_description == "no"
+    assert "Matches its description" not in body and "What this PR does" not in body
+    assert review_pull(context(gh, FakeModel(DOWN_REPLY)), 7).triage.key == "ready"  # nor does the push's own review use it
+
+
+def test_the_early_post_on_a_commit_read_in_part_keeps_its_verdict():
+    split = EARLY + "  profile: small\n  context_tokens: 6000\n  max_chunks: 4\n"
+
+    def first(gh):
+        review_pull(context(gh, FakeModel(NO, DOWN), split), 7)
+
+    off, on = both_ways([YES], diff=two_files(), policy_text=split, before=first)
+    for gh in (off, on):
+        body = end_state(gh)["summary"]
+        assert "**Matches its description:** No. it converts x, not the output" in body
+        assert publish.State.decode(body).triage["key"] == "needs_work"
 
 
 # ── off by default ───────────────────────────────────────────────────────

@@ -117,8 +117,7 @@ def triage(
 ) -> Triage:
     """`agent`: whether a coding agent wrote the PR; only `likely` counts, and
     only under `triage.agent_prs`. `description_unknown`: a model reviews this
-    PR, but this run has no verdict on its description (the call failed, or a
-    re-sort at a head the model has already read)."""
+    PR, but it has given no verdict on this commit (its call failed, say)."""
     needs_human = _needs_human_reasons(findings)
     agent_rules = policy.triage.agent_prs if agent is not None and agent.likely else None
     if agent_rules and agent_rules.needs_maintainer:
