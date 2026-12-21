@@ -87,7 +87,7 @@ def line_number(value: Any) -> int | None:
     """A line number from a model's reply or from stored data; None for
     anything that can't be one, such as a number past any file's end."""
     if isinstance(value, str) and value.strip().isdecimal():  # not isdigit: "²" is a digit float() can't read
-        value = float(value)  # not int(), which raises past 4300 digits
+        value = float(value.strip())  # not int(), which raises past 4300 digits
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 10**7 else None

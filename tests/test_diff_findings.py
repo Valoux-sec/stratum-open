@@ -135,7 +135,7 @@ def test_a_stored_line_number_is_read_as_a_models_is():
     def line(value):
         return Finding.from_dict({"title": "t", "detail": "d", "line_start": value}).line_start
 
-    assert [line(value) for value in (7, 7.0, " 7 ")] == [7, 7, 7]
+    assert [line(value) for value in (7, 7.0, " 7 ", "\x1f7")] == [7, 7, 7, 7]  # strip() takes off \x1f; float() alone refuses it
     assert [line(value) for value in (0, -7, 7.5, True, "x", "²", "7" * 5000, 10**8, None)] == [None] * 9
 
 
