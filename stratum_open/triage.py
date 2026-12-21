@@ -221,8 +221,11 @@ def render_queue(rows: list[tuple[PRFacts, Triage | None]], policy: Policy) -> s
         lines += [f"### Open PRs for the same issue ({len(same)})", ""]
         lines += [f"- #{issue}: " + ", ".join(f"#{n} ({where[n]})" for n in numbers) for issue, numbers in same.items()]
         lines.append("")
-    also = {n: " · same issue as " + ", ".join(f"#{m}" for m in sorted({m for numbers in same.values() if n in numbers for m in numbers} - {n}))
-            for numbers in same.values() for n in numbers}
+    also = {}
+    for n in {n for numbers in same.values() for n in numbers}:
+        others = sorted({m for numbers in same.values() if n in numbers for m in numbers} - {n})
+        # Every line naming every other PR could take the issue past GitHub's 65,536 characters.
+        also[n] = " · same issue as " + ", ".join(f"#{m}" for m in others[:5]) + (f" and {len(others) - 5} more" if len(others) > 5 else "")
     for key in sorted(order, key=order.get):
         group = sorted((pair for pair in reviewed if pair[1].key == key), key=lambda pair: -pair[1].score)
         if not group:

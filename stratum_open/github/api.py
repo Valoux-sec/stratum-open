@@ -97,12 +97,14 @@ class GitHub:
             match = _NEXT.search(response.headers.get("Link", ""))
             url, params = (match.group(1), None) if match else (None, None)
 
-    def graphql(self, query: str, **variables) -> dict:
+    def graphql(self, query: str, *, optional: str = "", **variables) -> dict:
+        """The answer's data. An error raises, except one about the `optional` field alone, which comes back null."""
         data = self.request("POST", "/graphql", json={"query": query, "variables": variables})
         if not isinstance(data, dict):
             raise GitHubError(200, "GraphQL answered with something that isn't an object")
-        if data.get("errors"):
-            raise GitHubError(200, "; ".join(e.get("message", "") for e in data["errors"] if isinstance(e, dict)))
+        errors = [e for e in data.get("errors") or [] if not (optional and isinstance(e, dict) and optional in (e.get("path") or []))]
+        if errors:
+            raise GitHubError(200, "; ".join(e.get("message", "") for e in errors if isinstance(e, dict)))
         return data.get("data") or {}
 
     @property
@@ -172,6 +174,7 @@ class GitHub:
                     "{pageInfo{hasNextPage endCursor} nodes{number title isDraft author{login __typename}"
                     "closingIssuesReferences(first:10){nodes{number repository{nameWithOwner}}}"
                     "comments(first:100){" + _COMMENTS + "}}}}}",
+                    optional="closingIssuesReferences",  # an issue the token can't read mustn't cost the queue
                     owner=owner, name=name, first=min(sizes[0], limit - len(pulls)), cursor=cursor,
                 )
             except GitHubError as exc:
@@ -262,7 +265,11 @@ class GitHub:
             "{closingIssuesReferences(first:10){nodes{number}}}}}",
             owner=owner, name=name, number=number,
         )
-        return _numbers(((data.get("repository") or {}).get("pullRequest") or {}).get("closingIssuesReferences"))
+        closes = ((data.get("repository") or {}).get("pullRequest") or {}).get("closingIssuesReferences") or {}
+        numbers = _numbers(closes)
+        if closes.get("nodes") and not numbers:  # it links issues the token can't read: not the same as linking none
+            raise GitHubError(200, "the issues it closes can't be read")
+        return numbers
 
     def ci_state(self, sha: str, *, ignore: set[str]) -> CI:
         """What the commit's checks, statuses and `pull_request` workflow
