@@ -303,7 +303,7 @@ def parse_json(text: str) -> Any | None:
                 try:
                     decoded, _ = decoder.raw_decode(candidate)
                     break
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
             if decoded is None:
                 break
@@ -316,10 +316,15 @@ def parse_json(text: str) -> Any | None:
         if start >= 0 and start < end:
             near = block[start: end + 1]
             try:
-                # JSON has no aliases, and nested ones can stand for far more than the reply holds.
-                aliased = any(isinstance(event, yaml.AliasEvent) for event in yaml.parse(near))
-                value = None if aliased else yaml.safe_load(near)
-            except yaml.YAMLError:
+                depth = 0
+                for event in yaml.parse(near):
+                    depth += isinstance(event, yaml.CollectionStartEvent) - isinstance(event, yaml.CollectionEndEvent)
+                    # JSON has no aliases, and nested ones can stand for far more than the reply holds. Deep
+                    # nesting is slow to read and ends in a RecursionError; an answer has three or four brackets open.
+                    if isinstance(event, yaml.AliasEvent) or depth > 50:
+                        raise yaml.YAMLError
+                value = yaml.safe_load(near)
+            except Exception:  # not only YAMLError: PyYAML raises ValueError for `2024-13-45`, KeyError for `!!bool x`
                 value = None
             if isinstance(value, dict) and value:
                 return value
@@ -351,7 +356,7 @@ def salvage(text: str) -> dict[str, Any] | None:
                 break
             try:
                 item, index = decoder.raw_decode(text, index)
-            except ValueError:
+            except (ValueError, RecursionError):
                 break
             if isinstance(item, dict):
                 findings.append(item)

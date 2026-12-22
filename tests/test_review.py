@@ -149,9 +149,11 @@ def test_parse_json_copes_with_what_small_models_send():
     assert parse_json("no json here") is None
 
 
-def test_near_json_with_yaml_aliases_is_not_an_answer():
+def test_near_json_with_yaml_aliases_deep_nesting_or_an_impossible_value_is_not_an_answer():
     assert parse_json("{summary: &a [x, x], findings: [*a, *a]}") is None
     assert parse_json("{a: &a {x: 1}, b: {<<: *a}}") is None
+    assert parse_json("{a: " + "[" * 60 + "]" * 60 + "}") is None
+    assert parse_json("{summary: ok, when: 2024-13-45}") is None
     assert parse_json("{summary: &a ok, mismatch: 'the *a* and *b*'}") == {"summary": "ok", "mismatch": "the *a* and *b*"}
 
 
@@ -187,10 +189,11 @@ def test_a_high_or_critical_finding_is_shown_whatever_its_title(severity):
     assert [f.title for f in result.findings] == ["Removed authorization check"] and result.dropped == 0
 
 
-def test_a_reply_cut_off_mid_answer_keeps_the_findings_before_the_cut():
+@pytest.mark.parametrize("end", ['"file": "app/users.py", "tit', '"title": ' + "[" * 3000], ids=["in a title", "in deep nesting"])
+def test_a_reply_cut_off_mid_answer_keeps_the_findings_before_the_cut(end):
     full = json.loads(answer())
     finding = json.dumps(full["findings"][0])
-    cut = '{"summary": "Changes the query.", "matches_description": "yes", "findings": [' + finding + ', {"file": "app/users.py", "tit'
+    cut = '{"summary": "Changes the query.", "matches_description": "yes", "findings": [' + finding + ", {" + end
     result = run(FakeModel(cut))
     assert result.ran and result.failed_calls == 0 and result.salvaged_calls == 1
     assert not result.complete  # what came after the cut was never received

@@ -10,7 +10,7 @@ import pytest
 from stratum_open.checks import dependencies, patterns, workflows
 from stratum_open.checks.common import is_test_path
 from stratum_open.github import commands
-from stratum_open.model import _FENCE_ANYWHERE
+from stratum_open.model import _FENCE_ANYWHERE, parse_json
 from stratum_open.policy import _FORBID
 from stratum_open.repo import hotspots
 from stratum_open.repo.graph import parse_imports
@@ -51,6 +51,7 @@ CASES = {
     "workflow comment": (workflows._strip_comment, line("a", " ", "b")),
     "command in a comment": (commands.parse, line("", "\n", "x")),
     "fence in the answer": (_FENCE_ANYWHERE.findall, line("", "```\nx")),
+    "brackets in the answer": (parse_json, line("", "{", "}", length=LENGTH // 8)),
     "boundary rule": (_FORBID.match, line("a -> b", " ", "!")),
     "comment in a PR body": (description_length, line("", "<!--")),
     "blank lines in a PR body": (description_length, line("x", "\n", "x")),
