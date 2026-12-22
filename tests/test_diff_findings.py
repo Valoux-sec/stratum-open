@@ -1,3 +1,5 @@
+import time
+
 from stratum_open.diff import approx_tokens, pack, parse_diff, render
 from stratum_open.findings import Finding, anchor_to_diff, assign_fingerprints, dedupe, rank, risk_score
 
@@ -148,3 +150,11 @@ def test_a_hunk_that_only_removes_lines_is_one_note():
     assert "(3 lines removed after line 1)" in text
     assert "y = 2" not in text and "z = 3" not in text
     assert "     8 +  b = 2" in text  # a hunk that adds lines is shown in full
+
+
+def test_thousands_of_findings_on_one_long_line_get_fingerprints_fast():
+    files = parse_diff("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1,1 @@\n+x = [" + "eval( y ), " * 20_000 + "]\n")
+    findings = [Finding(f"Call {n}", "d", path="a.py", line_start=1, source="check", rule="bandit/B307") for n in range(4_000)]
+    start = time.process_time()
+    assign_fingerprints(findings, files)
+    assert len({f.fingerprint for f in findings}) == 4_000 and time.process_time() - start < 10

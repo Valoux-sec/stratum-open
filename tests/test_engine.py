@@ -2,6 +2,7 @@
 settings, its own findings, and its hooks."""
 
 import json
+import time
 from dataclasses import replace
 
 from fakes import FakeModel
@@ -122,3 +123,11 @@ def test_previous_findings_carry_over_on_an_incremental_review():
     again = run(model, only_paths=set(), previous=prior)
     assert model.prompts == [] and again.review is None
     assert "None for unknown ids" in {f.title for f in again.findings}
+
+
+def test_a_file_with_thousands_of_findings_is_reviewed_fast():
+    lines = [f"eval(x{n})" for n in range(10_000)]
+    added = parse_diff(f"diff --git a/y.py b/y.py\nnew file mode 100644\n--- /dev/null\n+++ b/y.py\n@@ -0,0 +1,{len(lines)} @@\n" + "".join(f"+{line}\n" for line in lines))
+    start = time.process_time()
+    result = analyze(title="t", description="", files=added, policy=parse_policy(""), model=None)
+    assert len(result.findings) == len(lines) and time.process_time() - start < 10

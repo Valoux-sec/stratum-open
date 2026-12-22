@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import asdict, dataclass, fields
+from functools import lru_cache
 from typing import Any, Iterable
 
 from stratum_open.diff import FileDiff
@@ -112,11 +113,17 @@ def fingerprint(finding: Finding, files: dict[str, FileDiff]) -> str:
     file = files.get(finding.path)
     anchor = ""
     if file is not None and finding.line_start is not None:
-        anchor = _WS.sub(" ", file.snippet(finding.line_start, finding.line_end)).strip()
+        anchor = _squeezed(file.snippet(finding.line_start, finding.line_end))
     if not anchor:
         anchor = slug(finding.title)
     key = f"{finding.source}|{what}|{finding.path}|{anchor}".encode("utf-8")
     return hashlib.sha1(key, usedforsecurity=False).hexdigest()[:12]  # an id, not a secret
+
+
+# A check's findings come file by file, and there can be thousands on one line.
+@lru_cache(maxsize=1)
+def _squeezed(code: str) -> str:
+    return _WS.sub(" ", code).strip()
 
 
 def assign_fingerprints(findings: Iterable[Finding], files: list[FileDiff]) -> None:
@@ -151,21 +158,23 @@ def dedupe(findings: list[Finding]) -> list[Finding]:
     category: the model often reports a problem twice in different words.
     The most severe, anchored, confident copy wins."""
     kept: list[Finding] = []
+    fingerprints: set[str] = set()
+    # The rules kept on each line, by path and category; "" for the model's. A lookup, not a
+    # comparison with every finding kept so far, which takes minutes on a file of thousands.
+    on: dict[tuple[str, str, int], set[str]] = {}
     for finding in sorted(findings, key=lambda f: (-severity_rank(f.severity), not f.anchored, -f.confidence)):
-        if not any(_same(finding, other) for other in kept):
-            kept.append(finding)
+        rule = finding.rule if finding.source == "check" else ""
+        spots = [(finding.path, finding.category, n) for n in range(finding.line_start, finding.line_end + 1)] if finding.anchored else []
+        if finding.fingerprint and finding.fingerprint in fingerprints:
+            continue
+        # A check's own rule doesn't count: that's two things found on the same line.
+        if any(on.get(spot, set()) - {rule or None} for spot in spots):
+            continue
+        kept.append(finding)
+        fingerprints.add(finding.fingerprint)
+        for spot in spots:
+            on.setdefault(spot, set()).add(rule)
     return kept
-
-
-def _same(a: Finding, b: Finding) -> bool:
-    if a.fingerprint and a.fingerprint == b.fingerprint:
-        return True
-    if a.source == b.source == "check" and a.rule == b.rule:
-        return False  # one rule, two things found on the same line
-    return (
-        a.anchored and b.anchored and a.path == b.path and a.category == b.category
-        and a.line_start <= b.line_end and b.line_start <= a.line_end
-    )
 
 
 def rank(findings: list[Finding]) -> list[Finding]:
