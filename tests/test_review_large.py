@@ -187,6 +187,17 @@ def test_a_failed_call_and_a_model_that_raises():
     assert result.failed_calls == 1 and result.files[0].reason == "the model didn't answer for this file"
 
 
+@pytest.mark.parametrize("found, titles", [
+    (None, []), (finding("app/auth/session.py", '    return jwt.decode(token, options={"verify_signature": False})'), ["Signature not verified"]),
+], ids=["null", "one-finding-without-a-list"])
+def test_an_answer_with_no_list_of_findings_keeps_what_it_says_of_the_file(found, titles):
+    reply = json.dumps(dict(json.loads(file_answer(risk=85, summary="Adds check().")), findings=found))
+    result = run(FakeModel(reply), "  file_reviews: 1\n  lens_files: 0\n")
+    file = result.files[0]
+    assert (file.status, file.risk_score, file.change_summary, file.why_it_matters) == ("reviewed", 85, "Adds check().", "It matters.")
+    assert [f.title for f in result.findings] == titles and not result.complete
+
+
 @pytest.mark.parametrize("risk, score", [
     (10**400, 100), (-10**400, 0), (1e400, 50), (float("nan"), 50), (float("inf"), 50), (float("-inf"), 50),
     (True, 50), (False, 50), ("75", 75), (" 75 ", 75), ("250", 100), (75.9, 75), (-3, 0),

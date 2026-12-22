@@ -221,7 +221,7 @@ class ReviewResult:
     packed: Packed | None = None
     calls: list[dict[str, Any]] = field(default_factory=list)
     failed_calls: int = 0
-    salvaged_calls: int = 0  # replies that weren't valid JSON, read in part
+    salvaged_calls: int = 0  # replies that weren't the JSON asked for, read in part
     dropped: int = 0  # findings the model returned that couldn't be used
     unread: set[str] = field(default_factory=set)  # paths in a chunk whose call failed or was cut off
     # Of those, the paths in a chunk whose call is likely to fail again for the same input: the model
@@ -409,12 +409,14 @@ def read_reply(reply: Reply, call: dict[str, Any], system: str, user: str, polic
     is noted in `call`, its entry in `calls`."""
     if log and policy.review.log_prompts:
         log(system + "\n\n" + user, reply.text)
-    data = parse_json(reply.text) if reply.ok else None
-    whole = isinstance(data, dict)
+    data = parse_json(reply.text, "findings") if reply.ok else None
+    # An object with no list of findings isn't the answer asked for, so it mustn't pass for one that found nothing.
+    whole = isinstance(data, dict) and (not data or isinstance(data.get("findings"), list))
     if not whole and reply.ok:
         # Usually cut off mid-answer: keep every finding before the break
         # rather than losing the whole chunk.
-        data = salvage(reply.text)
+        found = salvage(reply.text)
+        data = found and {**(data or {}), **found}  # with what else was read: a file's risk score, say
         if data is not None:
             call["salvaged"] = True
     if not isinstance(data, dict):
