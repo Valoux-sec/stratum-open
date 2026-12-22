@@ -706,8 +706,10 @@ def _to_finding(raw: Any, by_path: dict[str, FileDiff]) -> Finding | None:
     replacement = replacement if isinstance(replacement, str) and replacement.strip() else None
     # A suggestion replaces the lines it sits on, so it's only offered where
     # the model showed which lines it meant: a quote that left out or added a
-    # blank line would have its replacement drop or add one too.
+    # blank line would have its replacement drop or add one too. Nor is one
+    # with half an emoji, which `_text` changes: it isn't the code meant.
     if replacement is not None and (not quoted or not exact or "..." in replacement
+                                    or _text(replacement, len(replacement)) != replacement.strip()
                                     or _norm(replacement) == _norm(file.snippet(start, end))):
         replacement = None
     if replacement is not None:
@@ -897,4 +899,5 @@ def one_line(text: str) -> str:
 def _text(value: Any, limit: int) -> str:
     if isinstance(value, list):
         value = " ".join(str(v) for v in value)
-    return str(value).strip()[:limit] if value is not None else ""
+    # A lone surrogate, half of an emoji's escape, can't be sent as UTF-8.
+    return str(value).strip()[:limit].encode("utf-8", "replace").decode("utf-8") if value is not None else ""
