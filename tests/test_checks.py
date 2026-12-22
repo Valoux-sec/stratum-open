@@ -603,6 +603,33 @@ def test_every_reference_in_an_expression_is_read_not_just_the_first():
     assert "github.event.workflow_run.head_branch" in findings[1].detail
 
 
+def test_an_expression_that_quotes_another_ones_start_is_read_whole():
+    assert "workflow/script-injection" in workflow_rules(["      - run: echo ${{ github.event.issue.title || '${{' }}"])
+
+
+@pytest.mark.parametrize("line,expected", [
+    ("${{" * 30_000, set()),
+    ("${{ github.head_ref }}" + "${{" * 30_000, {"workflow/script-injection"}),
+    ("${{ " + "github.event.issue." * 4_000 + " }}", set()),
+    ("git fetch " * 10_000, set()),
+    ("git fetch " * 10_000 + "refs/pull/1/head", {"workflow/pwn-request"}),
+])
+def test_a_long_line_of_a_workflow_is_read_fast(line, expected):
+    start = time.process_time()
+    found = workflow_rules(["on: pull_request_target", "jobs:", "  a:", "    steps:", f"      - run: {line}"])
+    assert expected == set(found) & {"workflow/script-injection", "workflow/pwn-request"}
+    assert time.process_time() - start < 2
+
+
+def test_a_long_run_of_spaces_after_a_workflows_key_is_read_once():
+    spaces = " " * 20_000
+    lines = ["on:", f"  pull_request:{spaces}x", f"  pull_request_target:{spaces}", "jobs:", "  a:", "    steps:",
+             f"      - run:{spaces}x", f"      - run: |{spaces}", "          echo ${{ github.head_ref }}"]
+    start = time.process_time()
+    assert {"workflow/pull-request-target", "workflow/script-injection"} <= set(workflow_rules(lines))
+    assert time.process_time() - start < 2
+
+
 def test_untrusted_text_in_a_run_block_is_script_injection():
     lines = [
         "    steps:",

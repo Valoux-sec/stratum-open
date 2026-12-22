@@ -1,4 +1,5 @@
 import sys
+import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -415,6 +416,31 @@ def test_go_lines_whose_block_is_hidden():
 
 def test_a_go_version_bump_is_not_new():
     assert new_names(diff("go.mod", ["\tgolang.org/x/sync v0.8.0"], removed=["\tgolang.org/x/sync v0.7.0"], context=["require ("])) == []
+
+
+# ── long lines ───────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("path,lines", [
+    ("go.mod", ["require (", "." * 20_000, "example.com/thing v1.0.0"]),
+    ("Cargo.toml", ["[dependencies]", "[a" + " " * 50_000 + "b", 'thing = "1.0"']),
+    ("Cargo.toml", ["[target.a" + " " * 50_000 + "b.dependencies]", 'thing = "1.0"']),
+    ("Cargo.toml", ["[dependencies]", "x = [" + " " * 60_000 + "1]", 'thing = "1.0"']),
+    ("pyproject.toml", ["[project]", "dependencies = [", '\\"' * 25_000, '"thing"', "]"]),
+    ("package.json", ["{", '"dependencies": {', '\\"' * 25_000, '"thing": "^1.0.0"', "}", "}"]),
+    # A table's long name isn't read again for each line under it.
+    ("Cargo.toml", ["[target." + "a." * 50_000 + "b]", *["x = 1"] * 4_000, "[dependencies]", 'thing = "1.0"']),
+    ("pyproject.toml", ["[tool.uv.sources." + "a." * 50_000 + "b]", *["path = 1"] * 2_000, "[tool.poetry.dependencies]", 'thing = "1.0"']),
+])
+def test_a_long_line_of_a_manifest_is_read_fast(path, lines):
+    start = time.process_time()
+    assert new_names(diff(path, lines, new=True))[-1][1].endswith("thing")
+    assert time.process_time() - start < 2
+
+
+def test_a_dependency_on_a_long_line_is_still_found():
+    name = "a." * 20_000 + "a/thing"
+    assert new_names(diff("go.mod", ["require (", f"{name} v1.0.0"], new=True)) == [("go", name, 2, True)]
 
 
 # ── findings for new dependencies ────────────────────────────────────────
