@@ -149,6 +149,12 @@ def test_parse_json_copes_with_what_small_models_send():
     assert parse_json("no json here") is None
 
 
+def test_near_json_with_yaml_aliases_is_not_an_answer():
+    assert parse_json("{summary: &a [x, x], findings: [*a, *a]}") is None
+    assert parse_json("{a: &a {x: 1}, b: {<<: *a}}") is None
+    assert parse_json("{summary: &a ok, mismatch: 'the *a* and *b*'}") == {"summary": "ok", "mismatch": "the *a* and *b*"}
+
+
 def test_a_repeated_vague_finding_becomes_one():
     lines = "".join(f"+    run_{n}()\n" for n in range(6))
     diff = f"diff --git a/ci.py b/ci.py\n--- a/ci.py\n+++ b/ci.py\n@@ -1 +1,7 @@\n x = 1\n{lines}"

@@ -314,8 +314,11 @@ def parse_json(text: str) -> Any | None:
             start = block.find("{", start + 1)
         end = block.rfind("}")
         if start >= 0 and start < end:
+            near = block[start: end + 1]
             try:
-                value = yaml.safe_load(block[start: end + 1])
+                # JSON has no aliases, and nested ones can stand for far more than the reply holds.
+                aliased = any(isinstance(event, yaml.AliasEvent) for event in yaml.parse(near))
+                value = None if aliased else yaml.safe_load(near)
             except yaml.YAMLError:
                 value = None
             if isinstance(value, dict) and value:
