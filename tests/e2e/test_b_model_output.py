@@ -198,7 +198,7 @@ def test_the_same_vague_worry_down_a_file_collapses_to_one():
 
 
 def test_a_finding_that_only_describes_the_change_is_dropped():
-    result, _ = run(json_reply([finding("app/users.py", SQL_LINE, title="New function", detail="A function was added.")]))
+    result, _ = run(json_reply([finding("app/users.py", SQL_LINE, severity="medium", title="New function", detail="A function was added.")]))
     assert result.findings == [] and result.dropped == 1
 
 

@@ -118,7 +118,8 @@ MAX_PREVIOUS_CHARS = 1200
 # the budget sets aside for them, at about 3 characters a token.
 LEFT_OUT_CHARS = 300
 
-# Titles that narrate the change instead of naming a defect.
+# Titles that narrate the change instead of naming a defect. A high or critical finding is kept whatever its
+# title: "Removed authorization check" names one.
 _NARRATION = re.compile(r"^(new|added?|adds|updated?|updates|changed?|changes|modified|refactor(?:ed|s)?|renamed?|removed?|moved|improved?|introduc\w*)\b", re.IGNORECASE)
 
 _CATEGORY_ALIASES = {
@@ -248,7 +249,7 @@ def review(
         raw_findings = data.get("findings")
         for raw in raw_findings if isinstance(raw_findings, list) else []:
             finding = _to_finding(raw, by_path)
-            if finding is not None and (_NARRATION.match(finding.title) or not shown(finding, policy)):
+            if finding is not None and (not finding.blocking and _NARRATION.match(finding.title) or not shown(finding, policy)):
                 finding = None
             if finding is None:
                 result.dropped += 1

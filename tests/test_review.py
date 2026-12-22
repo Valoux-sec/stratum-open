@@ -173,6 +173,14 @@ def test_narration_and_low_findings_are_not_shown_by_default():
     assert [f.title for f in shown_low.findings] == ["Unused import"]
 
 
+@pytest.mark.parametrize("severity", ["high", "critical"])
+def test_a_high_or_critical_finding_is_shown_whatever_its_title(severity):
+    removed = {"file": "app/users.py", "code": "return cur.fetchone()", "severity": severity, "category": "security",
+               "title": "Removed authorization check", "detail": "Anyone can read any user."}
+    result = run(FakeModel(answer(findings=[removed])))
+    assert [f.title for f in result.findings] == ["Removed authorization check"] and result.dropped == 0
+
+
 def test_a_reply_cut_off_mid_answer_keeps_the_findings_before_the_cut():
     full = json.loads(answer())
     finding = json.dumps(full["findings"][0])

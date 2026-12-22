@@ -119,7 +119,7 @@ def test_findings_are_placed_by_the_quoted_code_and_filtered():
     model = FakeModel(
         file_answer([finding("app/auth/session.py", code, severity="medium"), finding("app/users.py", "x = 1", title="Elsewhere")]),
         file_answer([finding("app/auth/session.py", code, severity="critical"),
-                     finding("app/auth/session.py", "def check(token):", title="New function check"),
+                     finding("app/auth/session.py", "def check(token):", title="New function check", severity="medium"),
                      finding("app/auth/session.py", "def check(token):", title="Naming", severity="low")]),
         file_answer(),
     )
@@ -127,6 +127,12 @@ def test_findings_are_placed_by_the_quoted_code_and_filtered():
     [kept] = result.findings
     assert (kept.path, kept.line_start, kept.severity) == ("app/auth/session.py", 3, "critical")  # one per title, the worst copy
     assert result.dropped == 3  # another file's, a narration and a low one
+
+
+def test_a_high_finding_is_shown_whatever_its_title():
+    model = FakeModel(file_answer([finding("app/auth/session.py", "def check(token):", title="Removed authorization check")]))
+    result = run(model, "  file_reviews: 1\n  lens_files: 0\n")
+    assert [f.title for f in result.findings] == ["Removed authorization check"] and result.dropped == 0
 
 
 def test_a_failed_call_and_a_model_that_raises():

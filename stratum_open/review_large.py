@@ -377,7 +377,7 @@ def _file_findings(file: FileDiff, datas: list[dict[str, Any]], policy: Policy, 
         raw_findings = data.get("findings")
         for raw in raw_findings if isinstance(raw_findings, list) else []:
             finding = _to_finding(raw, {file.path: file})
-            if finding is None or _NARRATION.match(finding.title) or not shown(finding, policy):
+            if finding is None or not finding.blocking and _NARRATION.match(finding.title) or not shown(finding, policy):
                 result.dropped += 1
                 continue
             key = slug(finding.title)
