@@ -432,7 +432,7 @@ Small models make more mistakes than large ones, so Stratum checks their answers
 - a finding goes on the line whose code the model quoted, not the line number it guessed;
 - a suggested fix is offered only where the model showed which lines it replaces;
 - anything outside the diff is dropped;
-- a finding that only describes the change ("New function") is dropped, and one vague worry repeated down a file becomes one finding.
+- a finding whose title only describes the change ("New function") is dropped unless the model calls it critical, and one vague worry repeated down a file becomes one finding.
 
 The [benchmark](benchmark/) reviews real merged PRs with each model, and findings are marked right or wrong, by a person unless the run's notes say otherwise. Its results are published in `benchmark/results/` as each run finishes.
 

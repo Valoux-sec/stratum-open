@@ -384,6 +384,12 @@ def test_a_reply_cut_off_mid_answer_keeps_the_findings_before_the_cut():
     assert result.calls[0]["salvaged"] is True
 
 
+@pytest.mark.parametrize("title", ["Update query has no WHERE clause", "Removed permission check", "Introduces privilege escalation"])
+def test_a_critical_finding_is_kept_though_its_title_starts_like_narration(title):
+    found = dict(json.loads(answer())["findings"][0], title=title, severity="critical")
+    assert [f.title for f in run(FakeModel(answer(findings=[found]))).findings] == [title]
+
+
 ASKED = json.loads(answer())
 CUT = json.dumps(dict(ASKED, findings=ASKED["findings"] * 2))[:-60]  # in its second finding
 

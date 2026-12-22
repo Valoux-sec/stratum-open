@@ -430,7 +430,8 @@ def _kept(raw_findings: Any, by_path: dict[str, FileDiff], policy: Policy, resul
     kept = []
     for raw in raw_findings if isinstance(raw_findings, list) else []:
         finding = _to_finding(raw, by_path)
-        if finding is not None and (_NARRATION.match(finding.title) or not shown(finding, policy)):
+        # "Update query has no WHERE clause" starts like narration too, and a missed critical one costs the most.
+        if finding is not None and (_NARRATION.match(finding.title) and finding.severity != "critical" or not shown(finding, policy)):
             finding = None
         if finding is None:
             result.dropped += 1
