@@ -293,13 +293,11 @@ def _is_code(text: str, pos: int, ext: str) -> bool:
     marker = _COMMENT_MARKER.get(ext)
     if marker is None:
         return True
-    strings = _strings(text)
     start = text.find(marker)
-    while start != -1 and start < pos:
-        if not any(begin < start < end for begin, end, _, _ in strings):
-            return False
-        start = text.find(marker, start + 1)
-    return True
+    for begin, end, _, _ in _strings(text):
+        if begin < start < end:
+            start = text.find(marker, end)
+    return not 0 <= start < pos
 
 
 def _in_string(text: str, pos: int) -> bool:

@@ -207,6 +207,15 @@ def test_a_call_in_a_trailing_comment_is_not_flagged(path, line, expected):
     assert set(rules(run(diff(path, [line])))) & {"code/eval", "code/shell"} == expected
 
 
+def test_a_line_of_many_strings_and_calls_is_read_fast():
+    # Just under MAX_LINE. Only the last of the calls is one to flag, and in the second line a comment hides it.
+    python, javascript = '"#"' * 800 + "eval()" * 400, '"//"' * 700 + "eval()" * 300
+    start = time.process_time()
+    assert found([python + "eval(x)", python + " # eval(x)"]) == [("code/eval", 1)]
+    assert found([javascript + "eval(x)", javascript + " // eval(x)"], "app.js") == [("code/eval", 1)]
+    assert time.process_time() - start < 2
+
+
 DOCSTRING = [
     "def run(command):",
     '    """Run a command for the user.',
