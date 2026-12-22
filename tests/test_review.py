@@ -5,7 +5,7 @@ from fakes import FakeModel
 
 from stratum_open.diff import parse_diff
 from stratum_open.engine import analyze
-from stratum_open.model import Reply, parse_json
+from stratum_open.model import Reply, parse_json, salvage
 from stratum_open.policy import parse_policy
 from stratum_open.review import COMMAND, call_model, demention, parse, review
 
@@ -286,6 +286,21 @@ def test_parse_json_copes_with_what_small_models_send():
     assert parse_json("no json here") is None
 
 
+def test_near_json_with_yaml_aliases_or_deep_nesting_is_not_an_answer():
+    assert parse_json("{summary: &a [x, x], findings: [*a, *a]}") is None
+    assert parse_json("{a: &a {x: 1}, b: {<<: *a}}") is None
+    assert parse_json("{a: " + "[" * 60 + "]" * 60 + "}") is None
+    assert parse_json("{summary: &a ok, mismatch: 'the *a* and *b*'}") == {"summary": "ok", "mismatch": "the *a* and *b*"}
+
+
+def test_a_reply_that_nests_too_deep_or_holds_an_impossible_value_loses_only_that():
+    deep = '{"title": ' + "[" * 3000
+    assert parse_json('{"findings": ' + "[" * 3000) is None
+    assert salvage('{"findings": [{"title": "kept"}, ' + deep) == {"findings": [{"title": "kept"}]}
+    for value in ("2024-13-45", "!!int ''", "!!bool x"):
+        assert parse_json(f"{{summary: ok, when: {value}}}") is None
+
+
 def test_a_repeated_vague_finding_becomes_one():
     lines = "".join(f"+    run_{n}()\n" for n in range(6))
     diff = f"diff --git a/ci.py b/ci.py\n--- a/ci.py\n+++ b/ci.py\n@@ -1 +1,7 @@\n x = 1\n{lines}"
@@ -436,7 +451,7 @@ def test_a_clean_answer_stays_clean_when_the_prose_after_it_holds_braces():
 
 
 def test_near_json_and_mojibake_are_read():
-    from stratum_open.model import parse_json, repair_text, salvage
+    from stratum_open.model import repair_text
 
     assert parse_json("Sure! Here is the review:\n```json\n{\"a\": 1}\n```\nLet me know.") == {"a": 1}
     assert parse_json("{'summary': 'ok', findings: []}") == {"summary": "ok", "findings": []}

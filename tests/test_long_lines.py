@@ -10,7 +10,7 @@ import pytest
 from stratum_open.areas import areas
 from stratum_open.checks import patterns, tests_weakened
 from stratum_open.checks.common import is_test_path
-from stratum_open.model import _FENCE_ANYWHERE, salvage
+from stratum_open.model import _FENCE_ANYWHERE, parse_json, salvage
 from stratum_open.policy import _FORBID
 from stratum_open.replay import closing_issues
 from stratum_open.repo import hotspots, unknown_names
@@ -26,6 +26,7 @@ def line(start: str, unit: str, end: str = "", length: int = LENGTH) -> str:
 
 CASES = {
     "areas": (areas, line("", "spec/")),
+    "areas test name": (areas, line("", ".spec", "/a")),
     "test path": (is_test_path, line("", ".spec", "/a")),
     "shell option": (patterns._JS_SHELL_OPTION.findall, line("", "spawn(")),
     "go shell": (patterns._GO_SHELL.search, line("", "exec.Command(")),
@@ -43,23 +44,28 @@ CASES = {
     "tolerance": (tests_weakened._tolerances, line("InDelta(,", "0", "x")),
     "tolerance calls": (tests_weakened._tolerances, line("", "InDelta(1, ")),
     "fence in the answer": (_FENCE_ANYWHERE.findall, line("", "```\nx")),
+    "brackets in the answer": (parse_json, line("", "{", "}", length=LENGTH // 8)),
     "findings in the answer": (salvage, line('"findings":', " ")),
     "boundary rule": (_FORBID.match, line("a -> b", " ", "!")),
     "comment in a PR body": (description_length, line("", "<!--")),
     "blank lines in a PR body": (description_length, line("x", "\n", "x")),
     "closing keyword": (lambda text: closing_issues({"body": text}, "main", "owner/repo"), line("", "<!--")),
     "python string": (lambda text: parse_imports("a.py", text), line("import a\n", "\\'")),
+    "python double quotes": (lambda text: parse_imports("a.py", text), line("import a\n", '\\"')),
     "python import": (lambda text: parse_imports("a.py", text), line("from ", ".", "- import a")),
     "python import spaces": (lambda text: parse_imports("a.py", text), line("from ", " ", "- import a")),
     "python import unclosed": (lambda text: parse_imports("a.py", text), line("", "from a import (\n", length=4 * LENGTH)),
     "python import continued": (lambda text: parse_imports("a.py", text), line("", "import a \\\n")),
     "javascript string": (lambda text: parse_imports("a.js", text), line("import 'a'\n", "\\'")),
+    "javascript double quotes": (lambda text: parse_imports("a.js", text), line("import 'a'\n", '\\"')),
+    "javascript backticks": (lambda text: parse_imports("a.js", text), line("import 'a'\n", "\\`")),
     "javascript comment": (lambda text: parse_imports("a.js", text), line("import 'a'\n", "/* ")),
     "javascript import": (lambda text: parse_imports("a.js", text), line("import ", " ")),
     "javascript imports": (lambda text: parse_imports("a.js", text), line("", "import ")),
     "javascript names": (lambda text: parse_imports("a.js", text), line("", "reimport ")),
     "measured python": (lambda text: hotspots._code("a.py", text), line("", "\\'")),
     "measured javascript": (lambda text: hotspots._code("a.js", text), line("", "\\'")),
+    "measured double quotes": (lambda text: hotspots._code("a.js", text), line("", '\\"')),
     "measured template": (lambda text: hotspots._code("a.js", text), line("", "`\\")),
     "measured continued template": (lambda text: hotspots._code("a.js", text), line("", "`\\", "\n")),
     "python version": (unknown_names._VERSION_ITEM.match, line("", " ", "x")),
