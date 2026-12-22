@@ -130,6 +130,21 @@ def test_files_are_ranked_and_capped():
     assert "File to review: app/auth/session.py. Touches authentication" in model.prompts[0][1]
 
 
+@pytest.mark.parametrize("large_patch, added", [
+    ("skip", [f"line_{n} = call({n})" for n in range(1500)]),
+    ("clip", ["x" * 72_000]),  # not even its first line fits
+], ids=["the policy skips it", "nothing of it fits"])
+def test_a_file_too_big_for_its_own_call_is_skipped(large_patch, added):
+    big = f"diff --git a/big.py b/big.py\nnew file mode 100644\n--- /dev/null\n+++ b/big.py\n@@ -0,0 +1,{len(added)} @@\n" + "".join(f"+{line}\n" for line in added)
+    model = FakeModel(file_answer(), file_answer())
+    result = review_files(title="t", description="", files=parse_diff(big + DIFF), model=model,
+                          policy=apply(policy(f"  file_reviews: 3\n  lens_files: 0\n  large_patch: {large_patch}\n"), "large"))
+    by_path = {f.path: f for f in result.files}
+    assert (by_path["big.py"].status, by_path["big.py"].reason) == ("skipped", "too big for a call of its own")
+    assert set(result.reviewed) == {"app/auth/session.py", "app/users.py"}
+    assert len(model.prompts) == 2 and result.complete
+
+
 def test_lens_files_get_one_call_per_lens_of_the_mode():
     model = FakeModel()
     result = run(model, "  file_reviews: 2\n  lens_files: 1\n")
