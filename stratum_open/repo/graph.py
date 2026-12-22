@@ -55,16 +55,17 @@ _TS_FOR_JS = {".js": (".ts", ".tsx"), ".jsx": (".tsx",), ".mjs": (".mts",), ".cj
 
 _PY_KEYWORD = re.compile(r"import\b")
 _PY_IMPORT = re.compile(r"^[ \t]*import[ \t]+([^\n;#]+)", re.M)
-_PY_FROM = re.compile(r"^[ \t]*from[ \t]+(\.*)[ \t]*([\w.]*)[ \t]+import[ \t]*(\([^)]*\)|[^\n;#]*)", re.M)
+_PY_FROM = re.compile(r"^[ \t]*from[ \t]++(\.*+)(?:[ \t]*(?=[\w.]))?([\w.]*)[ \t]+import[ \t]*(\((?:[^)\n]|\n(?![ \t]*from[ \t]))*+\)|[^\n;#]*)", re.M)
 _PY_NAME = re.compile(r"[\w.]+")
 
+# No string opens right after a backslash: without that, an unclosed one is tried again from each `\'` in it.
 _JS_COMMENT_OR_STRING = re.compile(
-    r"""//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`"""
+    r"""//[^\n]*|/\*[\s\S]*?\*/|'(?<!\\')(?:\\.|[^'\\\n])*'|"(?<!\\")(?:\\.|[^"\\\n])*"|`(?<!\\`)(?:\\[\s\S]|[^`\\])*`"""
 )
 # One pattern, starting with the keyword so the regex engine can skip ahead to
 # it; the character before it is checked in code.
 _JS_IMPORT = re.compile(
-    r"""(?:import|export)\s+[\w$*{},\s]*?\bfrom\s*(['"])([^'"\n]+)\1"""  # import x from '…', export … from '…'
+    r"""(?:import|export)\s(?<![\w$.]import\s)(?<![\w$.]export\s)(?:(?!(?<![\w$])(?:import|export)\s)[\w$*{},\s])*?\bfrom\s*(['"])([^'"\n]+)\1"""  # import x from '…', export … from '…'
     r"""|import\s*(['"])([^'"\n]+)\3"""  # import '…'
     r"""|(?:require|import)\s*\(\s*(['"`])([^'"`\n$]+)\5\s*\)"""  # require('…'), import('…')
 )
@@ -275,7 +276,9 @@ def _js_imports(text: str) -> list[Import]:
             return match.group()
         return re.sub(r"[^\n]", " ", match.group())  # same length, so offsets still match `strings`
 
-    text = _JS_COMMENT_OR_STRING.sub(blank_comment, text)
+    # Past the last `*/` no `/*` opens a comment, and each would be read to the end of the file.
+    closed = text.rfind("*/") + 2
+    text = _JS_COMMENT_OR_STRING.sub(blank_comment, text[:closed] + text[closed:].replace("/*", "/\0")).replace("\0", "*")
     starts = [start for start, _ in strings]
 
     def in_string(offset: int) -> bool:  # an import written inside a string, like a test fixture

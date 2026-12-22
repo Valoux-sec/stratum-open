@@ -23,7 +23,7 @@ from stratum_open.policy import Policy
 from stratum_open.util import redact, retry_after
 
 RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
-_FENCE_ANYWHERE = re.compile(r"```[a-zA-Z]*[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL)
+_FENCE_ANYWHERE = re.compile(r"```[a-zA-Z]*[ \t]*\n(?:(.*?)\n[ \t]*```|.*)", re.DOTALL)  # no group: a fence that never closes
 _TRAILING_COMMA = re.compile(r",\s*([}\]])")
 
 
@@ -286,7 +286,7 @@ def parse_json(text: str) -> Any | None:
     if not isinstance(text, str):
         return None
     text = repair_text(text).strip()
-    blocks = [m.group(1) for m in _FENCE_ANYWHERE.finditer(text) if "{" in m.group(1)] + [text]
+    blocks = [m.group(1) for m in _FENCE_ANYWHERE.finditer(text) if "{" in (m.group(1) or "")] + [text]
     decoder = json.JSONDecoder()
     empty: dict | None = None
     for block in blocks:

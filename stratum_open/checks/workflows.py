@@ -67,14 +67,14 @@ def _yaml_comment(text: str) -> bool:
 
 
 def _strip_comment(text: str) -> str:
-    return re.sub(r"\s+#.*$", "", text)
+    return re.sub(r"(?<!\s)\s+#.*$", "", text)
 
 
 # ── pull_request_target ──────────────────────────────────────────────────
 
 _ON = re.compile(r"""^\s*["']?on["']?\s*:(?P<rest>.*)$""")
 _TRIGGER_KEY = re.compile(
-    r"""^\s*(?:-\s+)?["']?(?P<name>pull_request(?:_target)?)["']?\s*(?::\s*(?:\{.*|null|~)?)?\s*$"""
+    r"""^\s*(?:-\s+)?["']?(?P<name>pull_request(?:_target)?)["']?\s*+(?::\s*+(?:\{.*|null|~)?)?\s*$"""
 )
 _HEAD = (
     r"github\.event\.pull_request\.head\.(?:sha|ref|repo\.full_name)|github\.head_ref"
@@ -85,7 +85,7 @@ _HEAD = (
 # `concurrency:`) isn't a checkout.
 _HEAD_CHECKOUT = re.compile(
     rf"^\s*(?:-\s+)?(?:ref|repository)\s*:.*(?:{_HEAD})"
-    rf"|\bgit\s+(?:checkout|fetch|switch|pull)\b.*(?:{_HEAD})|\bgh\s+pr\s+checkout\b"
+    rf"|^(?>.*?\bgit\s+(?:checkout|fetch|switch|pull)\b).*(?:{_HEAD})|\bgh\s+pr\s+checkout\b"
 )
 
 
@@ -219,13 +219,13 @@ def _unpinned(path: str, number: int, target: str) -> list[Finding]:
 
 # ── script injection ─────────────────────────────────────────────────────
 
-_RUN_BLOCK = re.compile(r"^\s*(?:-\s+)?(?P<key>run|script)\s*:\s*(?:[|>][-+0-9]*)?\s*(?:#.*)?$")
+_RUN_BLOCK = re.compile(r"^\s*(?:-\s+)?(?P<key>run|script)\s*:\s*+(?:[|>][-+0-9]*)?\s*+(?:#.*)?$")
 _RUN_INLINE = re.compile(r"^\s*(?:-\s+)?(?:run|script)\s*:\s*(?![|>])\S")
 _EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
 # Text anyone can set by opening an issue or a PR, or pushing a branch.
 _UNTRUSTED = re.compile(
-    r"\bgithub\.event\.(?:issue|pull_request|comment|review|review_comment|head_commit|commits|pages|discussion"
-    r"|discussion_comment|workflow_run)(?:\.[\w-]+|\[[^\]]*\]|\.\*)*?"
+    r"(?<![\w.-])github\.event\.(?:issue|pull_request|comment|review|review_comment|head_commit|commits|pages|discussion"
+    r"|discussion_comment|workflow_run)(?:\.[\w-]+|\[[^\[\]]*\]|\.\*)*?"
     r"\.(?:title|body|message|name|label|ref|email|head_ref|page_name|head_branch|display_title)(?![\w.-])"
     r"|\bgithub\.head_ref\b"
 )
@@ -256,7 +256,8 @@ def _script_lines(lines: list[tuple[int, str]]) -> set[int]:
 
 def _injection(path: str, number: int, text: str) -> list[Finding]:
     untrusted = []
-    for expression in _EXPRESSION.finditer(text):
+    # Up to the last `}}`: past it no `${{` closes, and each would be read to the end of the line.
+    for expression in _EXPRESSION.finditer(text, 0, text.rfind("}}") + 2):
         match = _UNTRUSTED.search(expression.group(1))
         if match and ".base." not in match.group(0):
             untrusted.append(match.group(0))

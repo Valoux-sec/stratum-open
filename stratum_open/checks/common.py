@@ -13,7 +13,7 @@ _COMMENT = re.compile(r"^\s*(?:#|//|/\*|\*|--|<!--)")
 
 
 def is_test_path(path: str) -> bool:
-    return bool(_TEST_DIR.search(path) or _TEST_FILE.search(path))
+    return bool(_TEST_DIR.search(path) or _TEST_FILE.search(basename(path)))
 
 
 def is_comment(text: str) -> bool:

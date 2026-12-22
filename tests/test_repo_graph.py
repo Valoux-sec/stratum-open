@@ -128,6 +128,11 @@ def test_docstrings_and_comments_are_not_imports():
     assert parse_imports("notes.md", "import app\n") == []
 
 
+def test_a_template_whose_first_line_is_continued_is_one_string():
+    text = "warn(`\\\nUse \\`import { a } from \"b\"\\`, not \\`c\\`.`);\nconst d = require('./d');\n"
+    assert parse_imports("web/x.js", text) == [Import(3, "./d")]
+
+
 def test_reach_note_names_files_with_three_or_more_importers():
     notes = reach_note({
         "api/util.py": Importers(2, ["a.py", "b.py"]),

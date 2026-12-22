@@ -182,7 +182,7 @@ def _young(dep: Dependency, days: int) -> Finding:
 
 # ── finding the new ones ─────────────────────────────────────────────────
 
-_REQUIREMENTS = re.compile(r"(?:[\w.-]*[-_.])?requirements(?:[-_.][\w.-]*)?\.(?:txt|in)")
+_REQUIREMENTS = re.compile(r"(?>(?:[\w.-]*[-_.])?requirements(?=[-_.]))[\w.-]*\.(?:txt|in)")
 _IN_REQUIREMENTS_DIR = re.compile(r"(?:^|/)requirements/[^/]+\.(?:txt|in)$")
 _ECOSYSTEM = {"requirements": "pypi", "pyproject": "pypi", "npm": "npm", "cargo": "crates", "go": "go"}
 
@@ -233,7 +233,8 @@ def find_new(files: list[FileDiff], contents: dict[str, str] | None = None) -> l
 Entry = tuple[int, str, str]
 # One alternative per quote, with the backslash kept out of the plain-character class, so a
 # backslash is consumed one way only: the ambiguous form backtracks exponentially on long lines.
-_STRING = re.compile(r"""\"((?:\\.|[^"\\])*)\"|'((?:\\.|[^'\\])*)'""")
+# No string opens right after a backslash: without that, an unclosed one is tried again from each `\"` in it.
+_STRING = re.compile(r"""(?<!\\)(?:\"((?:\\.|[^"\\])*)\"|'((?:\\.|[^'\\])*)')""")
 _NAME = re.compile(r"^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(\[[^\]]*\])?\s*(.*)$", re.S)
 
 
@@ -270,14 +271,14 @@ def _scan_requirements(lines: list[tuple[int, str]]) -> list[Entry]:
 
 
 # TOML, read a line at a time.
-_TABLE = re.compile(r"^\s*\[\[?\s*([A-Za-z0-9_-].*?)\s*\]\]?\s*(?:#.*)?$")
+_TABLE = re.compile(r"^\s*\[\[?\s*([A-Za-z0-9_-].*?)(?<!\s)\s*\]\]?\s*(?:#.*)?$")
 _TOML_KEY = re.compile(r"""^\s*(?P<key>[A-Za-z0-9_.-]+|"[^"]*"|'[^']*')\s*=\s*(?P<value>.*)$""")
 _HIDDEN = "?"  # a section or array whose start is in a gap the diff doesn't show
 
 
 def _bare(text: str) -> str:
     """A line with its strings emptied and its comment cut, to count brackets."""
-    return re.sub(r"\s*#.*$", "", _STRING.sub('""', text))
+    return re.sub(r"(?<!\s)\s*#.*$", "", _STRING.sub('""', text))
 
 
 def _toml_depth(text: str) -> int:
@@ -308,7 +309,7 @@ def _toml_lines(lines: list[tuple[int, str]]):
             continue
         header = _TABLE.match(text)
         if header:
-            table = re.sub(r"\s*\.\s*", ".", header.group(1)).replace('"', "").replace("'", "")
+            table = ".".join(part.strip() for part in header.group(1).split(".")).replace('"', "").replace("'", "")
             yield number, text, table, None, None, None
             continue
         key_line = _TOML_KEY.match(text)
@@ -389,6 +390,7 @@ _CARGO_VERSION = re.compile(r"""^\s*(?P<q>["'])(?:[\^~=]|[<>]=?)?\s*(?:\d+(?:\.\
 def _scan_cargo(lines: list[tuple[int, str]]) -> list[Entry]:
     entries: list[Entry] = []
     subtable: int | None = None  # index in entries of the `[dependencies.name]` being read
+    lists = False  # whether the table being read lists dependencies, worked out once, as its name can be very long
     for number, text, table, array, key, value in _toml_lines(lines):
         if array is not None:
             continue
@@ -399,8 +401,9 @@ def _scan_cargo(lines: list[tuple[int, str]]) -> list[Entry]:
                 subtable = len(entries) - 1
             elif _TABLE.match(text):
                 subtable = None
+                lists = _CARGO_TABLE.fullmatch(table or "") is not None
             continue
-        if subtable is not None and table and _CARGO_SUBTABLE.fullmatch(table):
+        if subtable is not None and table:
             line, name, source = entries[subtable]
             if key == "package":
                 quoted = _STRING.search(value)
@@ -411,7 +414,7 @@ def _scan_cargo(lines: list[tuple[int, str]]) -> list[Entry]:
                 source = "remote"
             entries[subtable] = (line, name, source)
             continue
-        if table is not None and not _CARGO_TABLE.fullmatch(table):
+        if table is not None and not lists:
             continue
         if table is None and (key in _CARGO_FIELDS or not (_CARGO_VERSION.match(value) or re.search(r"\b(?:version|git)\s*=", value))):
             continue
@@ -427,7 +430,7 @@ def _scan_cargo(lines: list[tuple[int, str]]) -> list[Entry]:
 
 # package.json
 _JSON_KEY = re.compile(r'^\s*"((?:\\.|[^"\\])*)"\s*:\s*(.*)$')
-_JSON_STRING = re.compile(r'"(?:\\.|[^"\\])*"')
+_JSON_STRING = re.compile(r'(?<!\\)"(?:\\.|[^"\\])*"')
 _NPM_SECTIONS = {"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"}
 _NPM_NAME = re.compile(r"(?:@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*")
 _NPM_SPEC = re.compile(
@@ -485,7 +488,7 @@ def _npm_entry(key: str, spec: str) -> tuple[str, str]:
 # go.mod
 _GO_BLOCK = re.compile(r"^\s*(?P<keyword>require|replace|exclude|retract|tool|godebug)\s*\(\s*(?://.*)?$")
 _GO_REQUIRE = re.compile(r"^\s*require\s+(?P<path>\S+)\s+(?P<version>v\S+)(?P<rest>.*)$")
-_GO_ENTRY = re.compile(r"^\s*(?P<path>[^\s/()]+\.[^\s/()]+(?:/\S*)?)\s+(?P<version>v\d\S*)(?P<rest>.*)$")
+_GO_ENTRY = re.compile(r"^\s*(?P<path>(?=[^\s/()]+?\.[^\s/()])[^\s/()]+(?:/\S*)?)\s+(?P<version>v\d\S*)(?P<rest>.*)$")
 
 
 def _scan_go_mod(lines: list[tuple[int, str]]) -> list[Entry]:
