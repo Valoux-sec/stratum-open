@@ -25,7 +25,7 @@ from stratum_open.util import redact, retry_after
 RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
 # A server refusing the request itself (too big for its context, say): sending the same input again gets the same.
 REFUSED_STATUSES = {400, 413, 422}
-_FENCE_ANYWHERE = re.compile(r"```[a-zA-Z]*[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL)
+_FENCE_ANYWHERE = re.compile(r"```[a-zA-Z]*[ \t]*\n(?:(.*?)\n[ \t]*```|.*)", re.DOTALL)  # no group: a fence that never closes
 _TRAILING_COMMA = re.compile(r",\s*([}\]])")
 
 
@@ -329,7 +329,7 @@ def repair_text(text: str) -> str:
     return text.replace("�", "")
 
 
-_FILLED = r'"%s"\s*:\s*\[?\s*(?=\{)'  # a key that holds an object, in a list or without one
+_FILLED = r'"%s"\s*:\s*+\[?\s*(?=\{)'  # a key that holds an object, in a list or without one
 
 
 def parse_json(text: str, key: str = "") -> Any | None:
@@ -343,7 +343,7 @@ def parse_json(text: str, key: str = "") -> Any | None:
     if not isinstance(text, str):
         return None
     text = repair_text(text).strip()
-    blocks = [m.group(1) for m in _FENCE_ANYWHERE.finditer(text) if "{" in m.group(1)] + [text]
+    blocks = [m.group(1) for m in _FENCE_ANYWHERE.finditer(text) if "{" in (m.group(1) or "")] + [text]
     decoder = json.JSONDecoder()
     other: dict | None = None
     for block in blocks:

@@ -68,18 +68,18 @@ _PY_COMMENT_OR_STRING = re.compile(
 )
 # The names run to the end of the line, or past it after a backslash.
 _PY_IMPORT = re.compile(r"^[ \t]*import[ \t]+((?:[^\n;#\\]|\\\r?\n)+)", re.M)
-_PY_FROM = re.compile(r"^[ \t]*from[ \t]+(\.*)[ \t]*([\w.]*)[ \t]+import\b[ \t]*(\([^)]*\)|(?:[^\n;#\\]|\\\r?\n)*)", re.M)
+_PY_FROM = re.compile(r"^[ \t]*from[ \t]++(\.*+)(?:[ \t]*(?=[\w.]))?([\w.]*)[ \t]+import\b[ \t]*(\((?:[^)\n]|\n(?![ \t]*from[ \t]))*+\)|(?:[^\n;#\\]|\\\r?\n)*)", re.M)
 _PY_NAME = re.compile(r"[\w.]+")
 _PY_LISTED = re.compile(r"[^,]+")  # one comma-separated entry of an import's names
 _PY_WORD = re.compile(r"[^\s()\\]+")  # an entry's first word: the name, before any `as`
 
 _JS_COMMENT_OR_STRING = re.compile(
-    r"""//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`"""
+    r"""//[^\n]*|/\*[\s\S]*?\*/|'(?<!\\')(?:\\.|[^'\\\n])*'|"(?<!\\")(?:\\.|[^"\\\n])*"|`(?<!\\`)(?:\\[\s\S]|[^`\\])*`"""
 )
 # One pattern, starting with the keyword so the regex engine can skip ahead to
 # it; the character before it is checked in code.
 _JS_IMPORT = re.compile(
-    r"""(?:import|export)\s+[\w$*{},\s]*?\bfrom\s*(['"])([^'"\n]+)\1"""  # import x from '…', export … from '…'
+    r"""(?:import|export)\s(?<![\w$.]import\s)(?<![\w$.]export\s)(?:(?!(?<![\w$])(?:import|export)\s)[\w$*{},\s])*?\bfrom\s*(['"])([^'"\n]+)\1"""  # import x from '…', export … from '…'
     r"""|import\s*(['"])([^'"\n]+)\3"""  # import '…'
     r"""|(?:require|import)\s*\(\s*(['"`])([^'"`\n$]+)\5\s*\)"""  # require('…'), import('…')
 )
@@ -261,20 +261,22 @@ def _python_imports(text: str) -> list[Import]:
     line, which is many times quicker than a line-anchored regex tried at
     every character."""
     found: list[Import] = []
-    line, counted, previous = 1, 0, -1
+    line, counted, read = 1, 0, 0
     for hit in _PY_KEYWORD.finditer(text):
         start = text.rfind("\n", 0, hit.start()) + 1
-        if start == previous:
+        if start < read:  # the same line again, or one that a backslash joined to the last statement
             continue
-        previous = start
+        read = start + 1
         line += text.count("\n", counted, start)
         counted = start
         if match := _PY_IMPORT.match(text, start):
+            read = match.end()
             # Each module is on the line that names it, which a backslash can make a later one.
             for name, at in _py_names(text, match, 1, line, start):
                 if _PY_NAME.fullmatch(name):
                     found.append(Import(at, name.strip(".")))
         elif match := _PY_FROM.match(text, start):
+            read = match.end()
             dots, module = match.group(1, 2)
             if dots or module:
                 listed = [(name, at) for name, at in _py_names(text, match, 3, line, start) if name.isidentifier()]
@@ -302,7 +304,9 @@ def _js_imports(text: str) -> list[Import]:
             return match.group()
         return re.sub(r"[^\n]", " ", match.group())  # same length, so offsets still match `strings`
 
-    text = _JS_COMMENT_OR_STRING.sub(blank_comment, text)
+    # Past the last `*/` no `/*` opens a comment, and each would be read to the end of the file.
+    closed = text.rfind("*/") + 2
+    text = _JS_COMMENT_OR_STRING.sub(blank_comment, text[:closed] + text[closed:].replace("/*", "/\0")).replace("\0", "*")
     starts = [start for start, _ in strings]
 
     def in_string(offset: int) -> bool:  # an import written inside a string, like a test fixture

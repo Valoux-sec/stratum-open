@@ -145,6 +145,11 @@ def test_docstrings_and_comments_are_not_imports():
     assert parse_imports("notes.md", "import app\n") == []
 
 
+def test_a_template_whose_first_line_is_continued_is_one_string():
+    text = "warn(`\\\nUse \\`import { a } from \"b\"\\`, not \\`c\\`.`);\nconst d = require('./d');\n"
+    assert parse_imports("web/x.js", text) == [Import(3, "./d")]
+
+
 def test_an_import_continued_with_a_backslash_keeps_every_name():
     assert parse_imports("x.py", "from server import api, \\\n    db\n") == [Import(1, "server", ("api", "db"))]
     assert parse_imports("x.py", "from server import (api,\n    db)\n") == [Import(1, "server", ("api", "db"))]

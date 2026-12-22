@@ -290,9 +290,13 @@ _PY_SHELL_CALL = re.compile(
 _JS_CP_EXEC = re.compile(r"\b(?:child_process|childProcess|cp)\.exec(?:Sync)?\s*\(")
 # In a regex, `exec (` can be followed by `?:`, `\w` or `.*`, which start no argument (`\u0061` can).
 _JS_BARE_EXEC = re.compile(r"(?<![\w.$])exec(?:Sync)?\s*\((?!\?|\\[^u]|\.[*+])")
-_JS_SHELL_OPTION = re.compile(r"\b(?:spawn|spawnSync|execFile|execFileSync)\s*\(.*\bshell\s*:\s*true\b")
+# Without the option the call still matches, up to the end of the line and with no group `on`, so a line of
+# thousands of calls is read once, not once for each.
+_JS_SHELL_OPTION = re.compile(r"\b(?:spawn|spawnSync|execFile|execFileSync)\s*\((?:.*\bshell\s*:\s*(?P<on>true)\b|.*)")
+# The arguments are read up to the next such call, so a line of thousands of calls is read once, not once for each.
 _GO_SHELL = re.compile(
-    r"""\bexec\.Command(?:Context)?\((?:[^"`]*,)?\s*"(?:/(?:usr/)?bin/)?(?:ba|da|k|z)?sh"\s*,\s*"-\w*c"\s*,\s*"""
+    r"""\bexec\.Command(?:Context)?\((?:(?:(?!\bexec\.Command(?:Context)?\()[^"`])*,)?\s*"""
+    r""""(?:/(?:usr/)?bin/)?(?:ba|da|k|z)?sh"\s*,\s*"-\w*c"\s*,\s*"""
 )
 # Fixed text with a value joined on, or put in by Sprintf as text (a number can't carry a `;`). A command that is or
 # starts with a variable, or takes in one named like a command, is mostly what the tool's user asked it to run. The
@@ -318,7 +322,8 @@ def _shell(path: str, number: int, text: str, ext: str, lines: dict[int, str], c
         if call:
             risky = not _LITERAL_ARG.match(text, call.end() - 1)
         else:
-            risky = bool(_code_search(_JS_SHELL_OPTION, text, ext))
+            call = _code_search(_JS_SHELL_OPTION, text, ext)
+            risky = bool(call and call.group("on"))
     elif ext == ".go":
         call = _code_search(_GO_SHELL, text, ext)
         if call:
@@ -495,8 +500,9 @@ def _constant_command(lines: dict[int, str], number: int) -> bool:
 
 # ── SQL from strings ─────────────────────────────────────────────────────
 
-_SQL = re.compile(r"(?i)\b(?:select\s.+?\sfrom|insert\s+into|update\s+\S+\s+set|delete\s+from)\b")
-_SQL_UPPER = re.compile(r"\b(?:SELECT\s.+?\sFROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)\b")
+# Only from the first `select`: a `from` after a later one is after the first too.
+_SQL = re.compile(r"(?i)^(?>.*?\bselect\s).+?\sfrom\b|\b(?:insert\s+into|update\s+\S+\s+set|delete\s+from)\b")
+_SQL_UPPER = re.compile(r"^(?>.*?\bSELECT\s).+?\sFROM\b|\b(?:INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)\b")
 _SQL_SIGNS = re.compile(r"(?i)\bwhere\b|\bvalues\b|\*|=")  # tells lowercase SQL from prose
 _F_PREFIX = re.compile(r"(?<![\w])(?:[rRbB]?[fF]|[fF][rRbB]|\$@?|@\$)$")
 _AFTER = re.compile(r"""^\s*(?:%\s*[\w(\[]|\.\s*format\s*\(|\+\s*[^\s"'`])""")
@@ -517,7 +523,7 @@ _SQL_RAW = re.compile(r"\b(?:raw|unsafe)\s*\(")
 # that joins the parts. Such a tag builds a plain string, so its templates aren't bind parameters.
 # A `sql` imported from another module that does the same is out of reach.
 _OWN_SQL_TAG = re.compile(
-    r"\b(?:sql|SQL)\s*=\s*(?:String\.raw\b|(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|\w+\s*=>))"
+    r"\b(?:sql|SQL)\s*=\s*(?:String\.raw\b|(?:async\s+)?(?:function\b|\((?:(?!\b(?:sql|SQL)\s*=\s*(?:async\s+)?\()[^)])*\)\s*=>|\w+\s*=>))"
     r"|\bfunction\s+(?:sql|SQL)\s*\("
 )
 
@@ -565,13 +571,13 @@ def _sql(path: str, number: int, text: str, ext: str, own_tag: bool = False) -> 
 # ── CORS ─────────────────────────────────────────────────────────────────
 
 _CORS = (
-    re.compile(r"""(?i)access-control-allow-origin["']?\]?\s*(?:[:,=]|\s)\s*["']?\*(?![\w*.])"""),
+    re.compile(r"""(?i)access-control-allow-origin["']?\]?\s*+(?:[:,=]|(?<=\s))\s*["']?\*(?![\w*.])"""),
     re.compile(
         r"""(?i)\b(?:allow_?origins|allowed_?origins|origins|origin)"""
-        r"""["']?\s*[:=]\s*(?:\[\]string\s*)?[\[{(]?\s*["']\*["']"""
+        r"""["']?\s*[:=]\s*+(?:\[\]string\s*+)?[\[{(]?\s*["']\*["']"""
     ),
     re.compile(r"""\borigins\s+["']\*["']"""),
-    re.compile(r"\bcors\s*\(\s*\{[^}]*\borigin\s*:\s*true\b"),
+    re.compile(r"\bcors\s*\(\s*\{(?:(?!\bcors\s*\(\s*\{)[^}])*\borigin\s*:\s*true\b"),
     re.compile(r"\bCORS_(?:ORIGIN_ALLOW_ALL|ALLOW_ALL_ORIGINS)\s*=\s*True\b"),
 )
 

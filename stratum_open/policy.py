@@ -297,7 +297,7 @@ def load_policy(read_default_branch_file: Callable[[str], str | None]) -> Policy
     return parse_policy(read_default_branch_file(POLICY_PATH))
 
 
-_FORBID = re.compile(r"^\s*([\w.-]+|\*)\s*->\s*([\w.-]+|\*)\s*(?::\s*(.*?))?\s*$", re.S)
+_FORBID = re.compile(r"^\s*([\w.-]+|\*)\s*->\s*([\w.-]+|\*)\s*(?::\s*+(.*?))?(?:(?<!\s)\s+)?$", re.S)
 
 
 def forbidden_pairs(boundaries: Boundaries) -> list[tuple[str, str]]:

@@ -121,7 +121,7 @@ _SETTERS = re.compile(r"setattr|__dict__|globals|vars\(|patch|modules|update\(")
 # Where a project says which Python it runs on.
 _VERSION_FILES = (".python-version", "pyproject.toml", "setup.cfg", "setup.py", "tox.ini", "runtime.txt", "Dockerfile", "noxfile.py")
 _PYTHON_3 = re.compile(r"(?<![\w.])3\.(\d{1,2})(?![\w]|\.\d+\.)|\bpy3(\d{1,2})\b")
-_VERSION_ITEM = re.compile(r"""^\s*-?\s*\[?\s*["']?3\.\d{1,2}(?:-dev)?["']?[\s,\]"'\d.-]*$""")
+_VERSION_ITEM = re.compile(r"""^\s*+-?\s*+\[?\s*+["']?3\.\d{1,2}(?:-dev)?["']?[\s,\]"'\d.-]*$""")
 
 
 def unknown_name_findings(files: list[FileDiff], policy: Policy, repo_dir: str | None, *, contents: dict[str, str] | None = None,
@@ -607,7 +607,8 @@ class _Repo:
         names = "|".join(sorted({re.escape(name) for _, name in wanted}))
         called = {module: re.sub(r"(/__init__)?\.py$", "", module).replace("/", ".").rpartition(".")[2] for module, _ in wanted}
         modules = "|".join(sorted({re.escape(name) for name in called.values()}))
-        assigned = re.compile(rf"\.\s*({names})\s*(?::[^=\n]+)?=(?!=)")
+        # The second half reads past an annotation that isn't given a value, so a line of them is read once.
+        assigned = re.compile(rf"\.\s*({names})\s*(?::[^=\n]+)?=(?!=)|\.\s*(?:{names})\s*:[^=\n]*")
         quoted = re.compile(rf"""["']({names})["']""")
         handled = re.compile(rf"(?:setattr|delattr|vars)\(\s*(?:[\w.]+\.)?({modules})\s*[,)]|\b({modules})\.__dict__")
         found: set[str] = set()
@@ -619,7 +620,7 @@ class _Repo:
                 for text in pool.map(lambda p: self.text(p) if p in self.changed else _read(self.repo_dir, p), paths[at:at + 256]):
                     if text is None or _minified(text):
                         continue
-                    found.update(match.group(1) for match in assigned.finditer(text))
+                    found.update(match.group(1) for match in assigned.finditer(text) if match.group(1))
                     written.update(match.group(1) or match.group(2) for match in handled.finditer(text))
                     for match in quoted.finditer(text):
                         start = text.rfind("\n", 0, match.start()) + 1

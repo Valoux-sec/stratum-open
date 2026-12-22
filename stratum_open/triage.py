@@ -38,8 +38,11 @@ DESCRIPTIONS = {
 }
 # LICENSE-MIT is a document; license.go and authors_controller.rb are code, so a longer name counts only in capitals.
 _DOC_PATH = re.compile(r"(\.(md|rst|txt|adoc)$)|(^|/)docs?/|(^|/)((?-i:LICENSE|CHANGELOG|AUTHORS)[^/]*|license|changelog|authors)$", re.IGNORECASE)
-_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-_CHECKBOX = re.compile(r"^\s*[-*]\s*\[[ xX]\].*$", re.MULTILINE)
+# What to take out of a description, by `sub(r"\1", ...)`: group 1 is what stays. It's a comment that never
+# closes, or blank lines with no checkbox after them, matched so that they're read once and not from every
+# `<!--` or line in them.
+_HTML_COMMENT = re.compile(r"<!--.*?-->|(<!--.*)", re.DOTALL)
+_CHECKBOX = re.compile(r"^\s*+[-*]\s*\[[ xX]\].*$|^(\s+)", re.MULTILINE)
 MIN_DESCRIPTION_CHARS = 40
 # GitHub holds an outside contributor's `pull_request` workflows until a maintainer approves them
 # (first-time contributors by default; every outside collaborator, if the repo says so).
@@ -106,7 +109,7 @@ def is_doc(path: str) -> bool:
 def description_length(body: str) -> int:
     """Characters of real description, without a PR template's comments and
     checklists."""
-    return len(_CHECKBOX.sub("", _HTML_COMMENT.sub("", body or "")).strip())
+    return len(_CHECKBOX.sub(r"\1", _HTML_COMMENT.sub(r"\1", body or "")).strip())
 
 
 def triage(

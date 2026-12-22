@@ -44,8 +44,8 @@ TEST_PATH = re.compile(rf"{_TEST_FOLDER}|(^|/)spec(/|$)|{_TEST_NAME}|{_TEST_CODE
 # snapshot or other file named after a test
 # (__snapshots__/Button.test.tsx.snap). Losing them would let tests be
 # deleted there without a "tests weakened" finding.
-_TEST_AREA_ONLY = r"(^|/)tests?\.\w+$|_tests\.\w+$|\.(test|spec)\.[^/]+$"
-_TEST_AREA = re.compile(rf"{_TEST_FOLDER}|(^|/)spec/(.+/)?[^/]+_spec\.\w+$|{_TEST_NAME}|{_TEST_AREA_ONLY}")
+_TEST_AREA_ONLY = r"(^|/)tests?\.\w+$|_tests\.\w+$|(^|/)(?>[^/]*\.(test|spec)\.(?=[^/]))[^/]*$"
+_TEST_AREA = re.compile(rf"{_TEST_FOLDER}|^(?>.*?/spec/).*[^/]_spec\.\w+$|{_TEST_NAME}|{_TEST_AREA_ONLY}")
 
 # The words of a path: runs of letters or of digits, split where camelCase
 # starts a new word (OAuth2Client.java: o, auth, 2, client, java).

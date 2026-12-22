@@ -57,7 +57,7 @@ from stratum_open.policy import POLICY_PATH, Policy
 from stratum_open.review import _pieces, close_code, demention, plain, put_in_code
 from stratum_open.runner import QUEUE_JOB, Context, check_pull, load_context_policy, skip_reason
 from stratum_open.sarif import TOOL as SARIF_TOOL
-from stratum_open.triage import COLORS, KEYS, PRFacts, label_for, triage
+from stratum_open.triage import _HTML_COMMENT, COLORS, KEYS, PRFacts, label_for, triage
 from stratum_open.util import count
 
 MERGED, UNMERGED = "merged", "closed unmerged"
@@ -68,7 +68,6 @@ RESERVE = 100
 # The Action's job in examples/stratum.yml. A live review leaves its own job out of CI by the name
 # the runner gives it; afterwards only the example's name is known.
 ACTION_JOB = "stratum"
-_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 # A fenced code block: up to a fence at least as long as its first, or to the end of the text.
 _FENCED = re.compile(r"^[ \t]*(`{3,}(?![^\n`]*`)|~{3,}).*?(?:^[ \t]*\1[`~]*[ \t\r]*$|\Z)", re.DOTALL | re.MULTILINE)
 _BLOCKS = re.compile(r"\n\s*\n|\n(?=[ \t]*(?:[-*+]|\d+[.)]|#+)[ \t])")  # between paragraphs, and before a list item or a heading
@@ -237,7 +236,7 @@ def closing_issues(pull: dict, default_branch: str, repo: str) -> list[int | str
     if ((pull.get("base") or {}).get("ref") or default_branch) != default_branch:
         return []
     # A PR template's own "fixes #123" isn't the author's, in a comment or in code: GitHub links nothing in either.
-    body = _FENCED.sub("", _HTML_COMMENT.sub("", pull.get("body") or ""))
+    body = _FENCED.sub("", _HTML_COMMENT.sub(r"\1", pull.get("body") or ""))
     # A code span ends with its paragraph, list item or heading, so a lone backtick can't hide the rest of the description.
     body = "\n\n".join("".join("`" if kind == "code" else piece for kind, piece in _pieces(part)) for part in _BLOCKS.split(body))
     found = ((url or name or repo, int(number)) for url, name, number in _CLOSES.findall(body))

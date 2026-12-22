@@ -58,7 +58,7 @@ _FUNCTION = {
             (?P<test>(?:\w+\.)?(?:it|test|specify|xit|xtest|fit)(?:\.(?!describe)\w+)*)\s*\(\s*(?:(?P<q>["'`])(?P<title>.*?)(?P=q))?
             | (?P<hook>(?:before|after)(?:Each|All)?)\s*\(
             | (?:export\s+)?(?:default\s+)?(?:async\s+)?function\b\s*\*?\s*(?P<function>\w*)
-            | (?:export\s+)?(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*(?:async\s*)?(?:function\b|\(.*\)\s*(?::[^=]+)?=>|\w+\s*=>)
+            | (?:export\s+)?(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*(?:async\s*)?(?:function\b|\(.*\)\s*(?::(?:(?!\)\s*:)[^=])+)?=>|\w+\s*=>)
         )""", re.X),
     "go": re.compile(r"^func\s+(?:\([^)]*\)\s*)?(?P<name>\w+)"),
     "rust": re.compile(r"""^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|const|unsafe|extern\s+"[^"]*")\s+)*fn\s+(?P<name>\w+)"""),
@@ -72,7 +72,7 @@ _CLOSER = re.compile(r"^\s*[)\]}]")
 _ASSERTION = {
     "python": re.compile(r"^\s*assert\b|\bassert\w*\s*\(|\b(?:raises|warns|deprecated_call)\s*\("),
     "javascript": re.compile(
-        r"\bexpect\w*\s*(?:[.(]|$)|\.expect\(|\bassert(?:\.\w+)*\s*\(|\.should\b"
+        r"\bexpect\w*\s*(?:[.(]|$)|\.expect\(|\bassert(?:\.(?!assert\b)\w+)*\s*\(|\.should\b"
         r"|\bt\.(?:plan|equals?|strictEquals?|notEqual|deepEqual|same|strictSame|notSame|ok|notOk|is|not|throws|doesNotThrow|rejects|resolves|match|error|ifError|pass|fail)\("
     ),
     "go": re.compile(r"\b(?:t|b|tb|f)\.(?:Fatal|Error|Fail)(?:f|Now)?\(|\b(?:assert|require)\.\w+\(|\bAssert\w*\(|\bExpect\("),
@@ -291,7 +291,7 @@ def _quote(text: str, limit: int = 120) -> str:
 # ── a test switched off ──────────────────────────────────────────────────
 
 # pytest's and unittest's markers, as a decorator, in `marks=` or as `pytestmark`.
-_PY_MARK = re.compile(r"(?:^\s*@|\bmark\.|\bunittest\.)(?:\w+\.)*(?P<mark>skip|skipif|xfail|expectedFailure)\b(?P<call>\s*\()?")
+_PY_MARK = re.compile(r"(?:^\s*@|\bmark\.|\bunittest\.)(?:(?!(?:mark|unittest)\.)\w+\.)*(?P<mark>skip|skipif|xfail|expectedFailure)\b(?P<call>\s*\()?")
 _PY_UNDECIDED = re.compile(r"\s*(?:\)|True\b|(?:reason|strict|raises|run)\s*=|$)")  # a marker's arguments when no condition is among them
 _PY_STRING = re.compile(r"""\s*[rRbBuUfF]{0,2}["']""")
 _PY_SKIP_CALL = re.compile(r"^\s*(?:(?:pytest|self)\.(?:skip|skipTest|xfail)\s*\(|raise\s+(?:unittest\.)?SkipTest\b)")
@@ -301,9 +301,9 @@ _JS_SKIP = re.compile(
         | (?P<prefix>xit|xtest|xspecify|xdescribe|xcontext|fit|fdescribe)
     )\s*\(\s*(?:(?P<q>["'`])(?P<title>.*?)(?P=q))?""", re.X)
 _JS_TITLED = re.compile(r"""^\s*(?:await\s+)?(?:\w+\.)?(?:it|test|describe|context|suite|specify)(?:\.each\b.*?\))?\s*\(\s*(?P<q>["'`])(?P<title>.*?)(?P=q)""")
-_JS_CALLBACK = re.compile(r"\s*,\s*(?:async\b|function\b|\(|\w+\s*=>)|\s*,?\s*$")  # after a title: the test's function, or the end of the line
+_JS_CALLBACK = re.compile(r"\s*,\s*(?:async\b|function\b|\(|\w+\s*=>)|\s*+,?\s*$")  # after a title: the test's function, or the end of the line
 _GO_SKIP = re.compile(r"^\s*(?:t|b|tb|f)\.Skip(?:Now|f)?\(")
-_GO_SUBTEST = re.compile(r"\.Run\(.*\bfunc\(\w+ \*testing\.\w+\) \{\s*$")  # t.Run("name", func(t *testing.T) {
+_GO_SUBTEST = re.compile(r"^(?>.*?\.Run\().*\bfunc\(\w+ \*testing\.\w+\) \{\s*$")  # t.Run("name", func(t *testing.T) {
 _RUST_IGNORE = re.compile(r"^\s*#\[ignore\b")
 _EXPECTED_FAILURE = re.compile(r"\bxfail\b|\bexpectedFailure\b")
 _MARKER_REACH = 200  # lines looked through below a marker for the function it's on: the other markers and their arguments
@@ -473,13 +473,13 @@ def _assertions_removed(read: _Reading) -> list[Finding]:
 
 # ── a tolerance loosened ─────────────────────────────────────────────────
 
-_NUMBER = r"[-+]?(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][-+]?\d+)?"
+_NUMBER = r"[-+]?(?:\d[\d_]*+\.?[\d_]*|\.\d[\d_]*)(?:[eE][-+]?\d+)?"
 # A tolerance given by name, and the last argument of the calls that take it by place.
 _TOLERANCES = (
     (re.compile(rf"\b(?P<name>abs|rel|delta|rel_tol|abs_tol|rtol|atol|epsilon|max_relative)\s*=\s*(?P<value>{_NUMBER})"), 1),
     (re.compile(rf"\b(?P<name>places|decimal)\s*=\s*(?P<value>{_NUMBER})"), -1),
     (re.compile(r"\.(?P<name>toBeCloseTo)\([^()]*(?:\([^()]*\)[^()]*)*,\s*(?P<value>\d+)\s*\)"), -1),
-    (re.compile(rf"\b(?P<name>InDelta|InEpsilon)\(.*,\s*(?P<value>{_NUMBER})\s*[,)]"), 1),
+    (re.compile(rf"^(?>.*?\b(?P<name>InDelta|InEpsilon)\().*,\s*(?P<value>{_NUMBER})\s*[,)]"), 1),
 )
 _APPROXIMATE = re.compile(r"\b(?:approx|isclose|allclose)\s*\(")
 

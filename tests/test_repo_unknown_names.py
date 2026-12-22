@@ -1,4 +1,5 @@
 import importlib
+import time
 
 import pytest
 
@@ -462,6 +463,13 @@ def test_a_name_set_from_another_file_is_left_alone(tmp_path):
         assert found(tmp_path / str(number), CHECKOUT | {"tests/conftest.py": patch}, line) == [], patch
     # Its name in a list of exports sets nothing.
     assert len(found(tmp_path / "all", CHECKOUT | {"app/api.py": "__all__ = ['normalize_path', 'other_name']\n"}, line)) == 2
+
+
+def test_a_long_line_of_annotations_is_read_in_linear_time(tmp_path):
+    line = views("from app.utils import normalize_path")
+    started = time.process_time()
+    assert len(found(tmp_path, CHECKOUT | {"app/long.py": "\n" * 500 + ".normalize_path:" * 5000}, line)) == 1
+    assert time.process_time() - started < 1
 
 
 def test_only_added_lines_are_reported(tmp_path):
