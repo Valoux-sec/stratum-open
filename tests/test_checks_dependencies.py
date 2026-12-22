@@ -768,6 +768,17 @@ def test_text_that_is_not_a_whole_version_has_no_key():
         assert dependencies.version_key(text, ecosystem) is None, (ecosystem, text)
 
 
+@pytest.mark.parametrize("ecosystem,version", [("pypi", "1.{}"), ("pypi", "{}!1"), ("pypi", "1.0rc{}"), ("npm", "1.0.{}"), ("npm", "1.0.0-{}"), ("go", "v{}.0.0")])
+def test_a_number_too_long_for_python_has_no_key(ecosystem, version):
+    assert dependencies.version_key(version.format("1" * 4_300), ecosystem) is not None
+    assert dependencies.version_key(version.format("1" * 4_301), ecosystem) is None
+
+
+@pytest.mark.parametrize("ecosystem,version", [("crates", "1.0.0+{}"), ("crates", "1.0.0-a{}"), ("npm", "1.0.0-1-{}"), ("pypi", "1.0+{}")])
+def test_long_digits_that_arent_read_as_a_number_dont_cost_a_version_its_key(ecosystem, version):
+    assert dependencies.version_key(version.format("1" * 4_301), ecosystem) is not None
+
+
 # ── findings for known vulnerabilities ───────────────────────────────────
 
 VULNERABLE = replace(Policy(), dependencies=Dependencies(known_vulnerabilities=True))
@@ -816,6 +827,14 @@ def test_the_severity_is_the_one_osv_gives(label):
     lookup = FakeAdvisories({("pypi", "pyyaml", "5.3"): Advisories(("GHSA-6757-jp84-gxfx",), label, "5.4")})
     (finding,) = [f for f in check(diff("requirements.txt", ["pyyaml==5.3"]), VULNERABLE, lookup=lookup) if f.rule == "deps/vulnerable"]
     assert finding.severity == label and f"It is rated {label}. 5.4 is the first version with it fixed." in finding.detail
+
+
+def test_a_version_too_long_to_read_costs_the_other_dependencies_nothing():
+    lookup = FakeAdvisories({("pypi", "requests", "2.19.1"): Advisories(GHSA, "high", "2.33.0")}, {"nothere": PackageInfo(exists=False)})
+    lines = ["requests==2.19.1", "nothere==1.0", "six==1." + "0" * 5_000]
+    found = run_checks(parse_diff(diff("requirements.txt", lines, context=["flask==3.0"])), VULNERABLE, lookup=lookup)
+    assert [(f.rule, f.line_start) for f in found if f.rule != "deps/new"] == [("deps/missing", 3), ("deps/vulnerable", 2)]
+    assert [f.line_start for f in found if f.rule == "deps/new"] == [2, 3, 4]
 
 
 def test_a_range_a_clean_pin_and_a_git_dependency_get_no_finding():

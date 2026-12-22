@@ -748,32 +748,35 @@ _PIN = re.compile(r"^==\s*([\w.!+-]+)(?:\s*;.*|\s*\\|\s+--.*)?$", re.S)
 def version_key(version: str, ecosystem: str) -> tuple | None:
     """A key that sorts versions of one ecosystem as the ecosystem does (PEP
     440, or semver); None for text that isn't a whole version."""
-    if ecosystem == "pypi":
-        match = _PEP440.match(version)
+    try:
+        if ecosystem == "pypi":
+            match = _PEP440.match(version)
+            if not match:
+                return None
+            epoch, release, pre, pre_number, post_bare, post, dev = match.groups()
+            numbers = [int(part) for part in release.split(".")]
+            while len(numbers) > 1 and numbers[-1] == 0:
+                numbers.pop()  # 2.0 and 2.0.0 are the same version
+            post = post_bare if post_bare is not None else post
+            if pre is not None:
+                before = (1, _PRE[pre.lower()], int(pre_number or 0))
+            else:  # 1.0.dev1 comes before 1.0a1, and both before 1.0
+                before = (0,) if dev is not None and post is None else (2,)
+            return (
+                int(epoch or 0), tuple(numbers), before,
+                (0,) if post is None else (1, int(post or 0)),
+                (1,) if dev is None else (0, int(dev or 0)),
+            )
+        match = _SEMVER.match(version)
         if not match:
             return None
-        epoch, release, pre, pre_number, post_bare, post, dev = match.groups()
-        numbers = [int(part) for part in release.split(".")]
-        while len(numbers) > 1 and numbers[-1] == 0:
-            numbers.pop()  # 2.0 and 2.0.0 are the same version
-        post = post_bare if post_bare is not None else post
-        if pre is not None:
-            before = (1, _PRE[pre.lower()], int(pre_number or 0))
-        else:  # 1.0.dev1 comes before 1.0a1, and both before 1.0
-            before = (0,) if dev is not None and post is None else (2,)
-        return (
-            int(epoch or 0), tuple(numbers), before,
-            (0,) if post is None else (1, int(post or 0)),
-            (1,) if dev is None else (0, int(dev or 0)),
-        )
-    match = _SEMVER.match(version)
-    if not match:
+        major, minor, patch, pre = match.groups()
+        if pre is None:
+            return int(major), int(minor), int(patch), (1,)
+        # A pre-release comes before its release; numeric parts sort as numbers, below the rest.
+        return int(major), int(minor), int(patch), (0, tuple((0, int(part), "") if part.isdigit() else (1, 0, part) for part in pre.split(".")))
+    except ValueError:  # int() reads no number of more than 4,300 digits, and nor does pip
         return None
-    major, minor, patch, pre = match.groups()
-    if pre is None:
-        return int(major), int(minor), int(patch), (1,)
-    # A pre-release comes before its release; numeric parts sort as numbers, below the rest.
-    return int(major), int(minor), int(patch), (0, tuple((0, int(part), "") if part.isdigit() else (1, 0, part) for part in pre.split(".")))
 
 
 @functools.lru_cache(maxsize=1)  # asked again for each requirement on the line
