@@ -185,7 +185,8 @@ class Model:
                 # 400, or 422 from an API that checks the fields it's sent (Mistral's)
                 if exc.status not in (400, 422) or optional is None:
                     raise
-                del body[optional]
+                # The one the error names goes first: dropping `reasoning_effort` over a refused temperature lets the model think at length.
+                del body[next((key for key in (optional, "response_format", "temperature") if key in body and key in str(exc)), optional)]
         choices = data.get("choices")
         first = choices[0] if isinstance(choices, list) and choices else None
         message = first.get("message") if isinstance(first, dict) else None
