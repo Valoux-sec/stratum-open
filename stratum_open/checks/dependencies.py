@@ -42,6 +42,7 @@ name, the ecosystem and the version.
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -775,6 +776,17 @@ def version_key(version: str, ecosystem: str) -> tuple | None:
     return int(major), int(minor), int(patch), (0, tuple((0, int(part), "") if part.isdigit() else (1, 0, part) for part in pre.split(".")))
 
 
+@functools.lru_cache(maxsize=1)  # asked again for each requirement on the line
+def _requirements_on(text: str) -> dict[str, str]:
+    """The requirements quoted on a line, by name: the first for each."""
+    found: dict[str, str] = {}
+    for match in _STRING.finditer(text):
+        requirement = _requirement(_quoted(match))
+        if requirement:
+            found.setdefault(requirement[0], _quoted(match))
+    return found
+
+
 def _exact_version(kind: str, text: str, name: str) -> str | None:
     """The one version a manifest line sets dependency `name` to, or None
     when the line gives a range, a tag or nothing."""
@@ -783,11 +795,8 @@ def _exact_version(kind: str, text: str, name: str) -> str | None:
     if kind == "requirements":
         version = _pinned(text)
     elif kind == "pyproject":
-        for match in _STRING.finditer(text):
-            requirement = _requirement(_quoted(match))
-            if requirement and requirement[0] == name:
-                version = _pinned(_quoted(match))
-                break
+        if name in (quoted := _requirements_on(text)):
+            version = _pinned(quoted[name])
         else:  # a Poetry entry, where a bare version means exactly that version
             spec = _toml_version(text)
             version = re.sub(r"^==?\s*", "", spec) if spec else None

@@ -736,6 +736,13 @@ def test_pins_in_package_json_are_whole_versions_without_a_range():
     ]
 
 
+def test_every_pin_of_a_long_line_of_requirements_is_read_fast():
+    names = [f"thing{i}" for i in range(2_000)]
+    start = time.process_time()
+    found = pins(diff("pyproject.toml", ["[project]", f"dependencies = {[f'{name}==1.0' for name in names]}"], new=True))
+    assert [name for _, name, _, _ in found] == names and time.process_time() - start < 2
+
+
 def test_a_bare_cargo_version_is_a_range_and_a_go_requirement_is_a_pin():
     cargo = ["[dependencies]", 'smallvec = "=1.6.0"', 'time = { version = "= 0.1.43", features = ["std"] }', 'tokio = "1.38.0"', 'serde = "=1"']
     assert [(name, version) for _, name, version, _ in pins(diff("Cargo.toml", cargo, new=True))] == [("smallvec", "1.6.0"), ("time", "0.1.43")]
