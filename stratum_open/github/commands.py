@@ -13,6 +13,7 @@ The policy's `commands` changes who may run each, and `/stratum help` says so.
 
 from __future__ import annotations
 
+import random
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -294,17 +295,19 @@ def _ignore(ctx: Context, number: int, rule: str, thread_root: int | None, reply
 # Commands run alongside each other, and editing a comment is last-writer-
 # wins: two ignores at once could each write the state without the other's.
 # So an ignore is read back a moment after it's written, and written again
-# if another edit replaced it. Both read and write within moments, so the
-# second read always sees an overlapping write.
+# if another edit replaced it. Both read and write within moments, and so does
+# `review_pull` with what's ignored, so the second read sees an
+# overlapping write. Each wait may be longer than the last, by chance, or many
+# at once would go on replacing each other in step.
 IGNORE_RECHECK_SECONDS = 3
-IGNORE_ATTEMPTS = 3
+IGNORE_ATTEMPTS = 10
 _pause = time.sleep
 
 
 def _record_ignore(gh, number: int, bot: str, *, fingerprint: str | None, rule: str | None) -> None:
     """Adds a fingerprint or a rule to the summary's ignored state, until a
     read shows it there (or IGNORE_ATTEMPTS writes)."""
-    for _ in range(IGNORE_ATTEMPTS):
+    for written in range(IGNORE_ATTEMPTS):
         existing, state = publish.current_state(gh.issue_comments(number), bot)
         if existing is None:
             return
@@ -315,7 +318,7 @@ def _record_ignore(gh, number: int, bot: str, *, fingerprint: str | None, rule: 
         if rule is not None and rule not in state.ignored_rules:
             state.ignored_rules.append(rule)
         gh.edit_comment(existing["id"], publish.replace_state(existing["body"], state))
-        _pause(IGNORE_RECHECK_SECONDS)
+        _pause(IGNORE_RECHECK_SECONDS * random.uniform(1, 1 + written))
 
 
 def _finding(ctx: Context, number: int, fp: str) -> tuple[dict | None, dict] | None:

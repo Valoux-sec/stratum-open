@@ -613,12 +613,15 @@ def test_the_check_follows_findings_ignored_while_a_review_runs(gh):
     assert gh.checks[-1]["conclusion"] == "success"  # only the medium one is left
 
 
-def test_two_ignores_at_once_both_stick(gh, monkeypatch):
+@pytest.mark.parametrize("times", [1, 9])
+def test_two_ignores_at_once_both_stick(gh, monkeypatch, times):
     """Editing a comment is last-writer-wins, so an ignore that another
-    command's edit replaced is written again."""
+    command's edit replaced is written again. Each wait is another length, or
+    many commands at once would go on replacing each other's in step."""
     from stratum_open.github import commands
 
-    monkeypatch.setattr(commands, "_pause", lambda seconds: None)
+    waits = []
+    monkeypatch.setattr(commands, "_pause", waits.append)
     ctx = context(gh, FakeModel(model_answer()))
     review_pull(ctx, 7)
     gh.permissions["mona"] = "admin"
@@ -627,16 +630,17 @@ def test_two_ignores_at_once_both_stick(gh, monkeypatch):
     def racing_edit(comment_id, body):
         before = gh.issue_comments_[7][0]["body"]
         edit(comment_id, body)
-        if not raced:  # the other command read the state before this edit, and writes it after
+        if len(raced) < times:  # the other command read the state before this edit, and writes it after
             raced.append(True)
             state = publish.State.decode(before)
-            state.ignored_rules.append("code/sql")
+            state.ignored_rules = ["code/sql"]
             edit(comment_id, publish.replace_state(before, state))
 
     monkeypatch.setattr(gh, "edit_comment", racing_edit)
     event, payload = comment_event("/stratum ignore model:dead-code", login="mona")
     assert handle(ctx, event, payload) == "ignore"
     assert set(publish.State.decode(gh.issue_comments_[7][0]["body"]).ignored_rules) == {"model:dead-code", "code/sql"}
+    assert waits[0] == commands.IGNORE_RECHECK_SECONDS and len(set(waits)) == len(waits) == times + 1
 
 
 def test_ignore_a_rule_and_help_and_bots(gh):
