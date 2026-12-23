@@ -23,7 +23,7 @@ from stratum_open.checks.common import BINARY_EXTENSIONS, extension
 from stratum_open.checks.dependencies import OSV_RULES, REGISTRY_RULES
 from stratum_open.checks.tools import Worktree
 from stratum_open.diff import FileDiff, parse_diff, sendable
-from stratum_open.engine import COVERED, EngineResult, analyze, carry, default_conclusion, effective_policy, follow, reported, settle, snippet_of  # noqa: F401  (effective_policy: re-exported)
+from stratum_open.engine import COVERED, EngineResult, analyze, carry, default_conclusion, effective_policy, follow, reported, settle, skipped_by, snippet_of  # noqa: F401  (effective_policy: re-exported)
 from stratum_open.findings import Finding, placeable, rank, risk_score
 from stratum_open.github import feedback, publish
 from stratum_open.github.api import GitHub, GitHubError
@@ -329,7 +329,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
         title=pull.get("title") or "", description=pull.get("body") or "", files=files, policy=review_policy, model=ctx.model,
         contents=contents, lookup=ctx.lookup, only_paths=changed if retry else set(), first=retried, worktree=worktree_for(ctx, pull),
         previous=state.findings,
-        notes=notes, hotspots=hotspots, guidance=guidance, file_notes=file_notes, extra_findings=boundary,
+        notes=notes, hotspots=hotspots, guidance=guidance, file_notes=file_notes, **boundary,
         exclude_fingerprints=ignored, exclude_rules=ignored_rules,
         log=(lambda prompt, reply: ctx.storage.record_job(gh.repo, number, "prompt", "logged", prompt_log=f"{prompt}\n\n---\n\n{reply}")),
     )
@@ -464,7 +464,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
                 return review_pull(given, number, full=full, retry=retry, at=at, edited=edited, again=state)
             if late:
                 moved.update(_follow(ctx, replace(fresh, findings=late), files, since))
-                carried, closed = carry(late, files, set(), set(paths) - set(state.unread) if restore else set())
+                carried, closed = carry(late, files, set(), set(paths) - set(state.unread) if restore else set(), engine.unchecked)
                 engine.found.extend(carried)
                 gone = {**closed, **gone}
                 state.findings = state.findings + late
@@ -554,7 +554,7 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
     covered = {f.fingerprint: f for f in engine.found + engine.excluded if f.fingerprint not in current and (f.fingerprint in ignored or (
         f.source == "model" or f.rule in LOOKUP_RULES) and settle([*ignored_here, f], ignored, state.ignored_rules, before)[0])}
     saved += [{**publish.state_finding(f, snippet_of(f, files)), "covered": True, "reported": fp in before} for fp, f in covered.items()]
-    # The other checks' are needed only if the next review isn't sent their file's diff, so they're the first to go when there's no room.
+    # The other checks' are needed only if the next review isn't sent their file's diff, or their check doesn't read it, so they're the first to go when there's no room.
     others = [f for f in findings if f.source == "check" and f.rule not in LOOKUP_RULES]
     saved += [publish.state_finding(f, snippet_of(f, files)) for f in others[:publish.MAX_STATE_FINDINGS]]
     code = {f.get("fingerprint"): f["snippet"] for f in state.findings if isinstance(f.get("snippet"), str)}
@@ -621,18 +621,22 @@ def review_pull(ctx: Context, number: int, *, full: bool = False, post: bool = T
         publish.move_threads(gh, threads, moved, bot=ctx.bot, log=ctx.log)
         saved_before = {f.get("fingerprint") for f in state.findings}
         unsent_paths = {path for f in files if f.no_diff for path in (f.path, f.old_path)}
+        renamed = {f.old_path: f.path for f in files if f.old_path}
         for thread in threads:  # checks run on every push, so a check's finding that's gone is fixed
             marker = publish.thread_marker(thread, ctx.bot)
             if (marker and marker[1] in LOOKUP_RULES and marker[0] not in saved_before
                     and any(f"{in_code(name)} " in thread["comments"][0]["body"] for name in engine.unanswered)):
                 continue  # it wasn't there to be repeated (an older release's state, or a full one), so nothing says it's fixed
-            if thread["path"] in unsent_paths:  # nor does a file with no diff to read
+            unread_by = skipped_by(marker[1], engine.unchecked) if marker else set()
+            # Nor does a file with no diff to read, or one its check didn't read.
+            if thread["path"] in unsent_paths or renamed.get(thread["path"], thread["path"]) in (unread_by or ()):
                 continue
             if marker and not marker[1].startswith("model:") and marker[0] not in current:
                 worse = marker[1] == "deps/vulnerable" and any(  # OSV now lists that same version as malicious
                     f.rule == "deps/malicious" and f.path == thread["path"]
                     and f.title.removesuffix("is listed as malicious") in thread["comments"][0]["body"] for f in findings)
-                gone.setdefault(marker[0], COVERED if worse else "Fixed: the check no longer finds this.")
+                gone.setdefault(marker[0], COVERED if worse else "Fixed: the check no longer finds this." if unread_by is not None
+                                else "Hidden: this project has turned this check off.")
             elif (marker and (retry or marker[0] in ignored) and marker[0] not in saved_before | current and state.lost is False
                     and thread["path"] not in unread):
                 # One of the model's that an earlier review couldn't close, or couldn't save: only its comment is left.
@@ -793,7 +797,7 @@ def post_early(ctx: Context, number: int) -> Outcome:
     contents = _contents(ctx, files, head)
     engine = analyze(
         title=pull.get("title") or "", description=pull.get("body") or "", files=files, policy=ctx.policy, model=None,
-        contents=contents, lookup=ctx.lookup, extra_findings=_repo_findings(ctx, files), worktree=worktree_for(ctx, pull),
+        contents=contents, lookup=ctx.lookup, **_repo_findings(ctx, files), worktree=worktree_for(ctx, pull),
         previous=[f for f in state.findings if f.get("source") == "check"],
         exclude_fingerprints=set(state.ignored) | set(learned.fingerprints if learned else ()),
         exclude_rules=set(state.ignored_rules) | set(muted) | set(learned.rules if learned else ()),
@@ -968,7 +972,7 @@ def read_contents(fetch: list[FileDiff], moved: list[FileDiff], read: Callable[[
     return contents
 
 
-def _history(ctx: Context, files: list[FileDiff], pull: dict) -> tuple[list[str], set[str], list[Finding], dict[str, str]]:
+def _history(ctx: Context, files: list[FileDiff], pull: dict) -> tuple[list[str], set[str], dict[str, Any], dict[str, str]]:
     """Notes, hotspot paths, boundary findings and per-file notes from the
     default branch's checkout. Without one (the CLI on a PR URL), boundaries
     still work from the diff alone."""
@@ -1016,21 +1020,28 @@ def _history(ctx: Context, files: list[FileDiff], pull: dict) -> tuple[list[str]
     return notes, hot, _repo_findings(ctx, files), file_notes
 
 
-def _repo_findings(ctx: Context, files: list[FileDiff]) -> list[Finding]:
+def _repo_findings(ctx: Context, files: list[FileDiff]) -> dict[str, Any]:
     """The checks that read the default branch's checkout, or the diff alone
-    without one: module boundaries, unknown names, removed names."""
-    from stratum_open.repo.boundaries import boundary_findings
-    from stratum_open.repo.removed_names import removed_name_findings
-    from stratum_open.repo.unknown_names import unknown_name_findings
+    without one: module boundaries, unknown names, removed names. As
+    `analyze` takes them: `extra_findings`, and `unchecked`."""
+    from stratum_open.repo import boundaries, removed_names, unknown_names
 
     try:
-        boundary = boundary_findings(files, ctx.policy, ctx.checkout)
+        boundary = boundaries.boundary_findings(files, ctx.policy, ctx.checkout)
     except Exception as exc:
         ctx.log(f"boundaries: {type(exc).__name__}: {exc}")
-        boundary = []
-    boundary += unknown_name_findings(files, ctx.policy, ctx.checkout)
-    boundary += removed_name_findings(files, ctx.policy, ctx.checkout)
-    return boundary
+        boundary = [unknown_names._failed("module boundaries", exc)]
+    on, everything = ctx.policy.checks, {f.path for f in files}
+    raised = any(f.rule == "checks/error" for f in boundary)
+    unchecked: dict[str, set[str] | None] = {
+        boundaries.RULE: everything if raised else set(),
+        boundaries.NEW_EDGE_RULE: None if ctx.policy.boundaries.new_edges == "off" else everything if raised or not ctx.checkout else set(),
+        unknown_names.RULE: set() if on.unknown_names else None,
+        removed_names.RULE: set() if on.removed_names else None,
+    }
+    found = (boundary + unknown_names.unknown_name_findings(files, ctx.policy, ctx.checkout, failed=unchecked[unknown_names.RULE])
+             + removed_names.removed_name_findings(files, ctx.policy, ctx.checkout, failed=unchecked[removed_names.RULE]))
+    return {"extra_findings": found, "unchecked": unchecked}
 
 
 def check_pull(ctx: Context, pull: dict, files: list[FileDiff]) -> EngineResult:
@@ -1040,7 +1051,7 @@ def check_pull(ctx: Context, pull: dict, files: list[FileDiff]) -> EngineResult:
     boundary = _history(ctx, files, pull)[2]
     return analyze(
         title=pull.get("title") or "", description=pull.get("body") or "", files=files, policy=ctx.policy, model=None,
-        contents=_contents(ctx, files, pull["head"]["sha"]), lookup=ctx.lookup, extra_findings=boundary, worktree=worktree_for(ctx, pull),
+        contents=_contents(ctx, files, pull["head"]["sha"]), lookup=ctx.lookup, **boundary, worktree=worktree_for(ctx, pull),
     )
 
 
