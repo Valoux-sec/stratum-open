@@ -42,7 +42,8 @@ def scope(path: str) -> frozenset[str]:
     The eval and shell rules know Python and JavaScript, and the SQL rule
     reads Ruby and PHP strings its own way, so those are told apart. Go's shell
     rule isn't listed: it's off by default, and here it would have the other
-    rules read the whole of a file renamed to Go from another language."""
+    rules read the whole of a file renamed to Go from another language. Nor is
+    Kotlin's `$name` in SQL, for the same reason: many are converted from Java."""
     ext, test = extension(path), is_test_path(path)
     rules: set[str] = set()
     if not _TEMPLATE_FILE.search(basename(path).lower()):
@@ -155,7 +156,8 @@ _KEY_BODY = re.compile(r"[A-Za-z0-9+/=]{40,}")
 
 # A name ending in api key / token / password / secret, given a quoted value. A type can stand between them, as in Rust
 # (`: &'static str`) and Go (` string`). The run in it is possessive (`*+`): a space fits it and the `\s*` after it, and
-# trying every split of a long run of spaces takes quadratic time.
+# trying every split of a long run of spaces takes quadratic time. An f-string with a `{` in it, or a `$` in Scala, is
+# filled in when it runs, so it isn't read.
 _NAME = r"(?P<name>[a-z0-9_.-]*?(?:api[_-]?key|secret[_-]?key|access[_-]?key|private[_-]?key|token|passw(?:or)?d|secret))"
 _ASSIGNED = re.compile(
     rf"""(?ix)
@@ -163,8 +165,8 @@ _ASSIGNED = re.compile(
     {_NAME}
     ["']?\]?\s*
     (?::\s*&?(?:'\w+\s+)?[a-z_\[][\w\[\]., |]*+\s*(?==)|(?<=\s)string\s*(?==))?
-    (?:=>|:=|=|:)\s*
-    [rbu]?(?P<q>["'`])(?P<value>(?:(?!(?P=q))[^"'\s]){{8,}})(?P=q)
+    (?:=>|:=|=|:)[\s(]*
+    (?!r?fr?["'][^"'\s]*[{{$])[rbuf]{{0,2}}(?P<q>["'`])(?P<value>(?:(?!(?P=q))[^"'\s]){{8,}})(?P=q)
     """
 )
 # The files that need no quotes: a `.env`, and a Dockerfile, whose ENV can have a space for the `=`. In one made for
@@ -308,9 +310,8 @@ def _secret_word(name: str) -> str:
 
 # ── strings run as code ──────────────────────────────────────────────────
 
-_PY_EVAL = re.compile(r"(?<![\w.$])(?P<fn>eval|exec)\s*\(")
-_JS_EVAL = re.compile(r"(?<![\w.$])(?P<fn>eval)\s*\(|\bnew\s+(?P<ctor>Function)\s*\(")
-_DEFINES = re.compile(r"\b(?:def|function)\s+(?:eval|exec)\b")
+_PY_EVAL = re.compile(r"(?<![\w.$])(?<!\bdef )(?P<fn>eval|exec)\s*\(")
+_JS_EVAL = re.compile(r"(?<![\w.$])(?<!\bfunction )(?P<fn>eval)\s*\(|\bnew\s+(?P<ctor>Function)\s*\(")
 # A call whose first argument is a fixed string: nothing from outside gets in.
 _LITERAL_ARG = re.compile(r"""\(\s*[rRbBuU]?(?P<q>["'`])[^"'`{}%\\]*(?P=q)\s*[,)]""")
 # new Function() takes its code last, so every argument has to be fixed.
@@ -319,7 +320,7 @@ _ALL_LITERAL_ARGS = re.compile(r"""\((?:\s*(?P<q>["'`])[^"'`{}%\\]*(?P=q)\s*,)*\
 
 def _eval(path: str, number: int, text: str, ext: str) -> list[Finding]:
     pattern = _PY_EVAL if ext in PYTHON else _JS_EVAL if ext in JAVASCRIPT else None
-    if pattern is None or _DEFINES.search(text):
+    if pattern is None:
         return []
     for match in pattern.finditer(text):
         if not _is_code(text, match.start(), ext):
@@ -351,8 +352,7 @@ _PY_SHELL_CALL = re.compile(
     r"\b(?:os\.(?:system|popen)|subprocess\.(?:getoutput|getstatusoutput)|(?:asyncio\.)?create_subprocess_shell)\s*\("
 )
 _JS_CP_EXEC = re.compile(r"\b(?:child_process|childProcess|cp)\.exec(?:Sync)?\s*\(")
-# In a regex, `exec (` can be followed by `?:`, `\w` or `.*`, which start no argument (`\u0061` can).
-_JS_BARE_EXEC = re.compile(r"(?<![\w.$])exec(?:Sync)?\s*\((?!\?|\\[^u]|\.[*+])")
+_JS_BARE_EXEC = re.compile(r"(?<![\w.$])exec(?:Sync)?\s*\(")
 # Without the option the call still matches, up to the end of the line and with no group `on`, so a line of
 # thousands of calls is read once, not once for each.
 _JS_SHELL_OPTION = re.compile(r"\b(?:spawn|spawnSync|execFile|execFileSync)\s*\((?:.*\bshell\s*:\s*(?P<on>true)\b|.*)")
@@ -426,45 +426,63 @@ _COMMENT_MARKER = {**dict.fromkeys(PYTHON, "#"), **dict.fromkeys(JAVASCRIPT | {"
 def _is_code(text: str, pos: int, ext: str) -> bool:
     """Whether `pos` is code: not inside a string, and not after the line's
     comment marker (the first one that isn't inside a string)."""
-    if _in_string(text, pos):
+    if _in_string(text, pos, ext):
         return False
     marker = _COMMENT_MARKER.get(ext)
     if marker is None:
         return True
     start = text.find(marker)
-    for begin, end, _, _ in _strings(text):
+    for begin, end, _, _ in _strings(text, ext):
         if begin < start < end:
             start = text.find(marker, end)
     return not 0 <= start < pos
 
 
-def _in_string(text: str, pos: int) -> bool:
+def _in_string(text: str, pos: int, ext: str) -> bool:
     """Whether `pos` falls inside a string literal opened earlier on the line,
     including one that opens here and closes on a later line."""
-    return any(start < pos < end for start, end, _, _ in _strings(text))
+    return any(start < pos < end for start, end, _, _ in _strings(text, ext))
+
+
+# A regex in JavaScript, whose quotes and `//` open no string and no comment. After a name or a `)`, a `/` divides, and
+# a line can start with the `/>` that ends a tag.
+_REGEX = re.compile(
+    r"(?:^(?!/[>\s])|(?<=[(,=:\[!&|?{;])|(?<=[(,=:\[!&|?{;>] )|(?<=\breturn ))"
+    r"/(?![/*])(?:[^\\/\[]++|\\.|\[(?:[^\\\]]++|\\.)*+\])++/"
+)
+# What an f-string fills in, which can hold the string's own quote since Python 3.12, or a `{{`, which is only a `{`.
+_FIELD = re.compile(r"""\{\{|\{(?:[^{}"'\\]++|"[^"\\]*+"|'[^'\\]*+')*+\}""")
 
 
 @functools.lru_cache(maxsize=1)  # the checks ask about the same line several times in a row
-def _strings(text: str) -> tuple[tuple[int, int, str, str | None], ...]:
+def _strings(text: str, ext: str) -> tuple[tuple[int, int, str, str | None], ...]:
     """Every string literal on a line as (start, end, quote, body), from one
     left-to-right scan. A regex for this is easy to write and easy to get
     exponentially wrong: `\\.` and "any character" both match a backslash, and
     a minified line with thousands of escapes then backtracks for minutes. A
     quote left open (a docstring or string that continues on the next line)
     runs to the end of the line with a body of None: code after it is inside a
-    string, but there is no complete literal to read."""
+    string, but there is no complete literal to read. A JavaScript regex is
+    listed the same way."""
     found: list[tuple[int, int, str, str | None]] = []
     i, n = 0, len(text)
     while i < n:
         char = text[i]
+        if char == "/" and ext in JAVASCRIPT and (regex := _REGEX.match(text, i)):
+            found.append((i, regex.end(), char, None))
+            i = regex.end()
+            continue
         if char not in "\"'`":
             i += 1
             continue
         quote = text[i:i + 3] if text[i:i + 3] in ('"""', "'''") else char
         j = i + len(quote)
+        fills_in = _F_PREFIX.search(text, i - 2, i)
         while j < n:
             if text[j] == "\\":
                 j += 2
+            elif fills_in and (field := _FIELD.match(text, j)):
+                j = field.end()
             elif text.startswith(quote, j):
                 found.append((i, j + len(quote), quote, text[i + len(quote):j]))
                 i = j + len(quote)
@@ -600,7 +618,7 @@ def _calls_raw(body: str) -> bool:
 
 
 def _sql(path: str, number: int, text: str, ext: str, own_tag: bool = False) -> list[Finding]:
-    for start, end, quote, body in _strings(text):
+    for start, end, quote, body in _strings(text, ext):
         if body is None or not _SQL.search(body) or not (_SQL_UPPER.search(body) or _SQL_SIGNS.search(body)):
             continue
         before, after = text[:start], text[end:]
@@ -612,6 +630,8 @@ def _sql(path: str, number: int, text: str, ext: str, own_tag: bool = False) -> 
             )
             or (ext == ".rb" and quote == '"' and "#{" in body)
             or (ext == ".php" and quote == '"' and re.search(r"\$[A-Za-z_]", body))
+            # A name in capitals is a constant in Kotlin, most often a table's, and `\$` is only a `$`.
+            or (ext == ".kt" and quote in ('"', '"""') and re.search(r"(?<!\\)\$[a-z_]", body))
         )
         built = _AFTER.match(after) or _BEFORE.search(before) or (_FORMAT_CALL.search(before) and re.search(r"%[sdv]|\{\d*\}", body))
         if interpolated or built:
