@@ -3,6 +3,7 @@ a maintainer only when what it says is no longer so."""
 
 import base64
 import collections
+import copy
 import dataclasses
 import inspect
 import itertools
@@ -1462,6 +1463,45 @@ def test_a_redraw_leaves_the_summary_a_review_wrote_after_it():
     assert ([f["title"] for f in pr.state().findings], pr.state().unread) == (["Division by zero"], [])
 
 
+@pytest.mark.parametrize("step", ["linked_issues", "review_threads"])  # it reads the summary again after each
+def test_a_redraw_that_started_over_keeps_what_a_review_posts_then(step):
+    """It had read the review's summary, and still wrote its older copy of what's reviewed and unread over it."""
+    pr = PR(new_file("app/a.py", *TOTAL[:2]))
+    pr.review()
+    pr.push(new_file("app/a.py", *TOTAL), "app/a.py")
+    read, others = getattr(pr.gh, step), iter([lambda: pr.review(retry=False), lambda: pr.review(DIVISION)])
+
+    def meanwhile(number):
+        setattr(pr.gh, step, read)
+        next(others, lambda: None)()
+        setattr(pr.gh, step, meanwhile)
+        return read(number)
+
+    setattr(pr.gh, step, meanwhile)
+    pr.review(retry=False)
+    state = pr.state()
+    assert [f["title"] for f in state.findings] == ["Division by zero"] and pr.gh.checks[-1]["conclusion"] == "failure"
+    assert (state.reviewed, state.unread) == (pr.gh.pulls[7]["head"]["sha"], []) and pr.threads() == OPEN[:1]
+
+
+def test_a_redraw_of_a_damaged_summary_doesnt_start_over_forever():
+    """With one finding in it twice, rated otherwise, it has something new each time it's read."""
+    pr = PR(new_file("app/a.py", *TOTAL))
+    pr.review(DIVISION)
+    summary, state, reads, comments = pr.gh.issue_comments(7)[-1], pr.state(), [], pr.gh.issue_comments
+    state.findings.append({**state.findings[0], "severity": "low"})
+    pr.gh.edit_comment(summary["id"], publish.replace_state(summary["body"], state))
+
+    def counted(number):
+        reads.append(number)
+        assert len(reads) < 10
+        return comments(number)
+
+    pr.gh.issue_comments = counted
+    assert pr.review(retry=False) == (["model:division-by-zero"], "triage: needs work", "failure")
+    assert len(pr.state().findings) == 1
+
+
 @pytest.mark.parametrize("times", [1, 3])
 def test_a_review_whose_summary_a_redraw_replaces_writes_it_again(times):
     """The redraw read the summary just before the review wrote it, and wrote its own just after."""
@@ -1521,6 +1561,27 @@ def after_the_summary(pr, run):
         run()
 
     pr.gh.edit_comment = edit_comment
+
+
+def test_an_ignores_write_that_lands_after_the_reviews_first_look_doesnt_undo_the_review():
+    """The ignore read the summary before the review wrote it. Its edit was still on its way when the review looked."""
+    pr = PR(new_file("app/a.py", *TOTAL[:2]))
+    pr.review()
+    comments = pr.gh.issue_comments
+    older = copy.deepcopy(comments(7))
+
+    def look(number):
+        seen, reads = copy.deepcopy(comments(number)), iter([older])
+        pr.gh.issue_comments = lambda number: next(reads, None) or comments(number)
+        commands._record_ignore(pr.gh, 7, BOT, fingerprint=None, rule="code/sql")
+        return seen
+
+    pr.push(new_file("app/a.py", *TOTAL), "app/a.py")
+    after_the_summary(pr, lambda: setattr(pr.gh, "issue_comments", look))
+    assert pr.review(DIVISION)[2] == "failure"
+    state = pr.state()
+    assert [f["title"] for f in state.findings] == ["Division by zero"] and state.ignored_rules == ["code/sql"]
+    assert (state.reviewed, state.unread) == (pr.gh.pulls[7]["head"]["sha"], []) and pr.threads() == OPEN[:1]
 
 
 @pytest.mark.parametrize("title", ["Add a total", "Another title"])
