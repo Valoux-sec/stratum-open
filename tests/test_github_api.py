@@ -1,4 +1,5 @@
 import pytest
+import requests
 
 from stratum_open.findings import Finding
 from stratum_open.github import publish
@@ -100,6 +101,15 @@ def test_write_access_follows_the_base_role_github_reports(monkeypatch, base, ro
     gh = GitHub("t", "acme/widget")
     monkeypatch.setattr(gh, "request", lambda method, url, **kw: {"permission": base, "role_name": role, "user": {"login": "mona", "role_name": role}})
     assert (gh.permission("mona") in WRITE) == writes
+
+
+@pytest.mark.parametrize("status, body", [(404, b'{"message": "Not Found"}'), (200, b"{}"), (200, b'{"permission": null, "role_name": "admin"}')])
+def test_no_permission_in_githubs_answer_is_no_access(monkeypatch, status, body):
+    gh = GitHub("t", "acme/widget")
+    response = requests.Response()
+    response.status_code, response._content = status, body
+    monkeypatch.setattr(gh, "_send", lambda *args, **kwargs: response)
+    assert gh.permission("ghost") == "none"
 
 
 def test_a_label_with_a_slash_stays_one_path_segment(monkeypatch):
